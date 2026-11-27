@@ -340,6 +340,7 @@ impl Component for AlertsGroup {
         let calm = tr("Meldungen kommen gesammelt und nie mit Ton.");
         let mut rows = vec![
             toggle(p, "settings.notify.attention", tr("Auf diesem Computer"), tr("Eine Meldung pro Batch, wenn ein Account getrennt, gesperrt oder abgestürzt ist."), s.notifications.attention, |s, on| s.notifications.attention = on),
+            toggle(p, "settings.notify.nearby", tr("Bei Spielern in der Nähe"), tr("Eine Meldung, wenn jemand, der keiner deiner Accounts ist, zu einem Account ohne Spiel kommt."), s.notifications.nearby, |s, on| s.notifications.nearby = on),
             toggle(p, "settings.phone", tr("Aufs Handy"), tr("Schickt Discord, Telegram oder ntfy eine Nachricht, gesammelt pro Batch. Unabhängig vom Schalter „Auf diesem Computer“."), current.enabled, |s, on| s.phone.enabled = on),
         ];
         if !s.phone.enabled {

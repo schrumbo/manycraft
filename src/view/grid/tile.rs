@@ -318,7 +318,7 @@ impl Component for Tile {
         let mut pic = rect().width(Size::px(w)).height(Size::px(h)).background(well).corner_radius(r).overflow(Overflow::Clip);
         if let Some(handle) = &preview {
             let shown = if stopped { gray_of(&grayed, handle) } else { handle.clone() };
-            pic = pic.child(frame_image(shown, w, h, if game.phase.needs_attention() { DOWN_DIM } else { 1. }));
+            pic = pic.child(frame_image(shown, w, h, if game.phase.needs_attention() || (crate::core::settings::active().dim_nearby && game.need() == Some(crate::app::model::Need::Nearby)) { DOWN_DIM } else { 1. }));
             if stopped {
                 pic = pic.child(cover(w, h, t.surface.with_af32(t.hidden_dim)));
             }

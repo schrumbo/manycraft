@@ -60,11 +60,14 @@ pub struct Notifications {
     pub attention: bool,
     /// Kept for Manycraft 0.9, which notifies whispers when set; unused here.
     pub whispers: bool,
+    /// One per batch when a player who is none of the user's accounts comes near a connection-only account.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub nearby: bool,
 }
 
 impl Default for Notifications {
     fn default() -> Self {
-        Self { attention: true, whispers: true }
+        Self { attention: true, whispers: true, nearby: false }
     }
 }
 
@@ -157,6 +160,9 @@ pub struct Settings {
     /// Which parts the screenshots of accounts without a game draw over the world.
     #[serde(skip_serializing_if = "is_default")]
     pub headless_hud: Parts,
+    /// Dims the picture of a connection-only account while other players are near it.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub dim_nearby: bool,
     /// Whether each game shows a small badge with the account's name and colour in its corner.
     pub game_badge: bool,
     /// Whether the computer is kept from sleeping on its own while a game runs.
@@ -198,7 +204,7 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { reconnect: Reconnect::default(), crash_restart: CrashRestart::default(), merged_chat: true, broadcast: true, notifications: Notifications::default(), headless_hud: Parts::default(), phone: phone::Phone::default(), auto_update: true, prereleases: false, game_badge: true, prevent_sleep: true, discord_status: true, tray_explained: false, while_playing: WhilePlaying::Minimize, reopen_after: true, swap_explained: false, appearance: Appearance::System, theme: None, preview_rate: PreviewRate::Normal, all_versions: false, active_account: None, game: Game::default(), language: None, system_frame: false, kept: serde_json::Map::new() }
+        Self { reconnect: Reconnect::default(), crash_restart: CrashRestart::default(), merged_chat: true, broadcast: true, notifications: Notifications::default(), headless_hud: Parts::default(), dim_nearby: false, phone: phone::Phone::default(), auto_update: true, prereleases: false, game_badge: true, prevent_sleep: true, discord_status: true, tray_explained: false, while_playing: WhilePlaying::Minimize, reopen_after: true, swap_explained: false, appearance: Appearance::System, theme: None, preview_rate: PreviewRate::Normal, all_versions: false, active_account: None, game: Game::default(), language: None, system_frame: false, kept: serde_json::Map::new() }
     }
 }
 

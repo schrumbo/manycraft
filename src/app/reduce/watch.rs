@@ -54,7 +54,7 @@ pub(super) fn nearby(m: &mut Model, env: &Env, key: &str, players: Vec<String>, 
             raised = true;
         }
     }
-    if raised && !alone {
+    if raised && !alone && env.settings.notifications.nearby {
         fx.alerts.push((batch, name, Alert::Nearby));
     }
     fx.now.push(Effect::Redraw(Redraw::All));
@@ -143,7 +143,8 @@ mod tests {
     const SERVER: &str = "mc.example:25565";
 
     fn fleet() -> (Model, Vec<String>, Settings) {
-        let s = settings();
+        let mut s = settings();
+        s.notifications.nearby = true;
         let (mut m, first) = setup(Phase::Menu, AccountKind::Offline, &[]);
         m.batches[0].mode = RunMode::Connection;
         let mut second = m.games[&first].clone();

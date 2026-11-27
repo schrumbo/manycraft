@@ -183,6 +183,7 @@ fn shot_parts(p: Prefs, s: &Settings) -> Vec<Element> {
         toggle(p, "settings.shots.sidebar", tr("Anzeigetafel"), tr("Die Liste am rechten Rand, die ein Server einblendet."), h.sidebar, |s, on| s.headless_hud.sidebar = on),
         toggle(p, "settings.shots.titles", tr("Titel und Hinweiszeile"), tr("Große Titel mit Untertitel und die Zeile über der Schnellleiste."), h.titles, |s, on| s.headless_hud.titles = on),
         toggle(p, "settings.shots.vignette", tr("Dunkle Ränder"), tr("Der Schatten an den Bildrändern, wenn es dunkel ist."), h.vignette, |s, on| s.headless_hud.vignette = on),
+        toggle(p, "settings.shots.dim_nearby", tr("Abdunkeln bei Spielern in der Nähe"), tr("Das Bild eines Accounts wird dunkler, solange jemand Fremdes in seiner Nähe ist."), s.dim_nearby, |s, on| s.dim_nearby = on),
     ]
 }
 
