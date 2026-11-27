@@ -64,7 +64,7 @@ const PROXY_VAR: &str = "MANYCRAFT_PROXY";
 const HEADLESS_FLAG: &str = "-Dmanycraft.headless=true";
 /// SDL reads its hints from the environment; this one keeps a macOS game out of the Dock and the app switcher.
 const MAC_BACKGROUND_VAR: &str = "SDL_MAC_BACKGROUND_APP";
-const USAGE: &str = "usage: manycraft batch create <name> [--instance <instance>] [--version <version>] [--server <host:port>] [--memory <MB>]
+const USAGE: &str = "usage: manycraft batch create <name> [--instance <instance>] [--version <version>] [--server <host:port>] [--memory <MB>] [--mode windows|connection]
        manycraft batch list
        manycraft batch add <batch> <account>
        manycraft batch remove <batch> <account>
@@ -1904,9 +1904,14 @@ pub(super) fn new_instance(name: &str, version: Option<&str>, loader: Loader, me
 }
 
 fn create(name: &str, args: &[&str]) -> Result<i32> {
-    let Some(flags) = flags(args, &["--instance", "--version", "--server", "--memory"]) else {
+    let Some(flags) = flags(args, &["--instance", "--version", "--server", "--memory", "--mode"]) else {
         eprintln!("{USAGE}");
         return Ok(2);
+    };
+    let connection = match flags.get("--mode").copied() {
+        None | Some("windows") => false,
+        Some("connection") => true,
+        Some(other) => bail!("--mode is windows or connection, not {other}"),
     };
     let name = name.trim();
     if name.is_empty() {
@@ -1920,6 +1925,16 @@ fn create(name: &str, args: &[&str]) -> Result<i32> {
         bail!("a batch named {name} exists already");
     }
     let server = flags.get("--server").map(|s| split_server(s).map(|_| (*s).to_owned())).transpose()?;
+    if connection {
+        if flags.contains_key("--instance") || flags.contains_key("--version") || flags.contains_key("--memory") {
+            bail!("a connection-only batch plays no instance; leave out --instance, --version and --memory");
+        }
+        let mut new = Batch::headless(name);
+        new.server = server;
+        batch::save(&new)?;
+        println!("Batch {} ({}) connects without a game", new.name, new.id);
+        return Ok(0);
+    }
     let memory = flags.get("--memory").map(|m| parse_memory(m)).transpose()?;
     let (played, memory_override) = match flags.get("--instance") {
         Some(who) => (find_instance(&instance::load_all()?, who)?.clone(), memory),

@@ -1,0 +1,19 @@
+#!/bin/sh
+set -e
+if [ $# -lt 3 ]; then
+  echo "usage: testbatch <home C:/mc-NAME> <host:port> <account>..." >&2
+  echo "Makes a test home with offline accounts in one connection-only batch on that server, then prints the start line." >&2
+  exit 2
+fi
+home=$1; server=$2; shift 2
+case "$home" in C:/mc-*|c:/mc-*) ;; *) echo "testbatch: the home must be C:/mc-*" >&2; exit 2;; esac
+root=$(git rev-parse --show-toplevel)
+bin="$root/target/debug/manycraft.exe"
+[ -x "$bin" ] || (cd "$root" && cargo build -q)
+export MANYCRAFT_HOME="$home"
+mkdir -p "$home"
+for name in "$@"; do "$bin" login --offline "$name"; done
+"$bin" batch create test --mode connection --server "$server"
+for name in "$@"; do "$bin" batch add test "$name"; done
+echo "MANYCRAFT_HOME=$home $bin batch start test"
+echo "Remove the home with .claude/bin/rmtest $home"
