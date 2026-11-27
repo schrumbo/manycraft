@@ -37,6 +37,7 @@ pub enum Command {
     SwitchAccount,
     OpenChat,
     ShowScreen,
+    OpenAccount,
     ShowShots,
     SaveShot,
     OpenSettings,
@@ -209,7 +210,7 @@ impl Shortcut {
 
 impl Command {
     /// Every command, in the order the palette lists them.
-    pub const ALL: [Command; 82] = [
+    pub const ALL: [Command; 83] = [
         Command::StartSelected,
         Command::StopSelected,
         Command::RestartSelected,
@@ -265,6 +266,7 @@ impl Command {
         Command::SwitchAccount,
         Command::OpenChat,
         Command::ShowScreen,
+        Command::OpenAccount,
         Command::ShowShots,
         Command::SaveShot,
         Command::Larger,
@@ -332,6 +334,7 @@ impl Command {
             Command::SwitchAccount => "SwitchAccount",
             Command::OpenChat => "OpenChat",
             Command::ShowScreen => "ShowScreen",
+            Command::OpenAccount => "OpenAccount",
             Command::ShowShots => "ShowShots",
             Command::SaveShot => "SaveShot",
             Command::OpenSettings => "OpenSettings",
@@ -415,6 +418,7 @@ impl Command {
             Command::SwitchAccount => tr("Account wechseln…"),
             Command::OpenChat => tr("Chat"),
             Command::ShowScreen => tr("Bildschirm zeigen"),
+            Command::OpenAccount => tr("Konto öffnen"),
             Command::ShowShots => tr("Screenshots ansehen"),
             Command::SaveShot => tr("Screenshot speichern unter …"),
             Command::OpenSettings => tr("Einstellungen"),
@@ -496,6 +500,7 @@ impl Command {
             Command::SwitchAccount => Icon::ChevronsUpDown,
             Command::OpenChat => Icon::Message,
             Command::ShowScreen | Command::ShowShots => Icon::Image,
+            Command::OpenAccount => Icon::User,
             Command::SaveShot => Icon::Download,
             Command::OpenSettings => Icon::Settings,
             Command::Larger => Icon::Plus,
@@ -534,6 +539,7 @@ impl Command {
             Command::SwitchAccount => ks(Code::KeyA),
             Command::OpenChat => ks(Code::KeyC),
             Command::ShowScreen => k(Code::KeyB),
+            Command::OpenAccount => ka(Code::KeyO),
             Command::ShowShots => ka(Code::KeyS),
             Command::SaveShot => k(Code::KeyS),
             Command::OpenSettings => k(Code::Comma),
@@ -631,6 +637,7 @@ impl Command {
             Command::QuickPlay => !m.instances.is_empty(),
             c @ (Command::AddAccount | Command::SignInWaiting | Command::RemoveAccounts | Command::AccountsAsList | Command::AccountsAsTable | Command::ImportPrism | Command::NewBatch | Command::NewInstance | Command::OpenTrash | Command::FindModpacks | Command::AddMods) => c.page_available(store),
             Command::ShowScreen => super::sheets::screen::target(store).is_some(),
+            Command::OpenAccount => super::sheets::screen::account_target(store).is_some(),
             Command::ShowShots => super::grid::shots::target(store).is_some(),
             Command::SaveShot => super::grid::shots::can_save(store),
             _ => true,
@@ -701,6 +708,11 @@ impl Command {
             Command::OpenChat => super::chat::focus(store),
             Command::ShowScreen => {
                 if let Some(key) = super::sheets::screen::target(store) {
+                    super::sheets::screen::open(store, &key);
+                }
+            }
+            Command::OpenAccount => {
+                if let Some(key) = super::sheets::screen::account_target(store) {
                     super::sheets::screen::open(store, &key);
                 }
             }
