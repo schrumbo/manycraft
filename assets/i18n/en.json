@@ -2451,5 +2451,8 @@
   "An %@": "To %@",
   "An 1 Konto": "To 1 account",
   "An %lld ausgewählte Konten": "To %lld selected accounts",
-  "An alle %lld Konten": "To all %lld accounts"
+  "An alle %lld Konten": "To all %lld accounts",
+  "1 Account online": "1 account online",
+  "%lld Accounts online": "%lld accounts online",
+  "Fenster öffnen": "Open window"
 }

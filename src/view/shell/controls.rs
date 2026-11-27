@@ -62,7 +62,7 @@ fn spot_id(caption: Caption) -> &'static str {
 
 fn act(store: Store, caption: Caption) {
     match caption {
-        Caption::Minimize => frame::minimize(),
+        Caption::Minimize => store.minimize(),
         Caption::Maximize => frame::toggle_maximize(),
         Caption::Close => store.dispatch(AppEvent::CloseWindow),
     }

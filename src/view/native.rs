@@ -59,6 +59,9 @@ impl FreyaPlugin for Follow {
 
     fn on_event(&mut self, event: &mut PluginEvent, _handle: PluginHandle) {
         match event {
+            PluginEvent::WindowCreated { window, .. } if !super::signals::is_main(window) => {}
+            #[cfg(not(target_os = "windows"))]
+            PluginEvent::WindowEvent { window, .. } if !super::signals::is_main(window) => {}
             PluginEvent::WindowCreated { window, .. } => {
                 super::menubar::install(self.told.clone());
                 #[cfg(target_os = "macos")]
@@ -206,6 +209,17 @@ pub fn place() -> Option<(Rect, Mode)> {
 }
 
 static HIDDEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether the manager put its own window away, minimized for a game or in the notification area, as opposed to the
+/// person minimizing it.
+pub fn put_away() -> bool {
+    HIDDEN.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Notes that the person has the window in front again.
+pub fn in_front() {
+    HIDDEN.store(false, std::sync::atomic::Ordering::Relaxed);
+}
 
 /// Gets the manager out of the way of the game that takes its place. A driven window stays, so agents keep seeing it.
 pub fn hide() {
@@ -422,8 +436,28 @@ pub fn stow() {
         use windows_sys::Win32::UI::WindowsAndMessaging::{SW_HIDE, ShowWindow};
         unsafe { ShowWindow(hwnd, SW_HIDE) };
     }
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(target_os = "macos")]
+    with_window(|w| {
+        dock(false);
+        w.set_visible(false);
+    });
+    #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
     with_window(|w| w.set_minimized(true));
+}
+
+/// Shows or hides the Dock icon: a stowed manager lives in the menu bar only.
+#[cfg(target_os = "macos")]
+fn dock(visible: bool) {
+    use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy};
+    use objc2_foundation::MainThreadMarker;
+    if let Some(mtm) = MainThreadMarker::new() {
+        let app = NSApplication::sharedApplication(mtm);
+        app.setActivationPolicy(if visible { NSApplicationActivationPolicy::Regular } else { NSApplicationActivationPolicy::Accessory });
+        if visible {
+            #[allow(deprecated)]
+            app.activateIgnoringOtherApps(true);
+        }
+    }
 }
 
 /// Brings a stowed manager window back; a driven one comes back without taking the focus.
@@ -439,6 +473,8 @@ pub fn unstow() {
     }
     #[cfg(not(target_os = "windows"))]
     with_window(|w| {
+        #[cfg(target_os = "macos")]
+        dock(true);
         w.set_visible(true);
         w.set_minimized(false);
     });
