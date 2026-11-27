@@ -1033,6 +1033,20 @@ mod tests {
     const SKIN: &str = "http://textures.minecraft.net/texture/0a1b2c3d";
 
     #[test]
+    #[ignore = "needs the client jar and the network; HEAD_SHOTS=<folder> writes the pictures"]
+    fn head_icons_for_a_look() {
+        let Ok(dir) = std::env::var("HEAD_SHOTS") else { return };
+        std::fs::create_dir_all(&dir).unwrap();
+        let by_url = Profile { name: Some("Notch".into()), id: None, url: Some("http://textures.minecraft.net/texture/292009a4925b58f02c77dadc3ecef07ea4c7472f64e0fdc32ce5522489362680".into()) };
+        let by_name = Profile { name: Some("jeb_".into()), ..Profile::default() };
+        let unknown = Profile { name: Some("Nobody_zz9".into()), ..Profile::default() };
+        for (name, profile) in [("url", Some(by_url)), ("name", Some(by_name)), ("unknown", Some(unknown)), ("none", None)] {
+            let picture = icon("player_head", None, false, profile.as_ref(), 128).unwrap().unwrap();
+            picture.save(std::path::Path::new(&dir).join(format!("icon-{name}.png"))).unwrap();
+        }
+    }
+
+    #[test]
     fn a_full_profile_gives_id_name_and_the_skin_address() {
         let id = Uuid::from_u128(7);
         let got = read_profile(|o| {

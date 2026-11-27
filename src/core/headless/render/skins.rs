@@ -318,6 +318,62 @@ mod tests {
         assert!(Skins::default().get("file:///etc/passwd").is_none());
     }
 
+    fn png_of(fill: [u8; 4]) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        let image = image::RgbaImage::from_pixel(64, 64, image::Rgba(fill));
+        image::DynamicImage::ImageRgba8(image).write_to(&mut std::io::Cursor::new(&mut bytes), image::ImageFormat::Png).unwrap();
+        bytes
+    }
+
+    fn scratch(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("manycraft-skins-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn a_texture_already_on_disk_is_never_downloaded() {
+        let dir = scratch("hit");
+        std::fs::write(cached_path(&dir, "0a1b2c"), png_of([9, 8, 7, 255])).unwrap();
+        let skins = Skins { disk: Some(dir.clone()), ..Skins::default() };
+        let sheet = skins.wait(&Profile { url: Some("https://textures.minecraft.net/texture/0A1B2C".into()), ..Profile::default() }, Duration::from_secs(5)).expect("read from disk");
+        assert_eq!(sheet.texture.levels[0][0][..3], [9, 8, 7]);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_broken_file_on_disk_is_not_a_skin() {
+        assert!(decode(b"not a png").is_none());
+        assert!(decode(&png_of([1, 2, 3, 255])[..20]).is_none());
+    }
+
+    #[test]
+    fn the_disk_keeps_a_bounded_number_of_textures_and_drops_the_oldest() {
+        let dir = scratch("prune");
+        for i in 0..12 {
+            store(&dir, &format!("{i:02x}"), &png_of([i, 0, 0, 255]));
+            std::thread::sleep(Duration::from_millis(15));
+        }
+        prune(&dir, 10);
+        let left: Vec<_> = std::fs::read_dir(&dir).unwrap().filter_map(Result::ok).map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        assert_eq!(left.len(), 10);
+        assert!(!left.contains(&"00.png".to_owned()) && left.contains(&"0b.png".to_owned()));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn names_and_ids_are_checked_before_they_reach_a_url() {
+        assert!(is_name("jeb_") && is_name("Notch") && !is_name("") && !is_name("a/b") && !is_name("seventeen_chars__") && !is_name("x y"));
+        let named = |n: &str| Profile { name: Some(n.into()), ..Profile::default() };
+        assert_eq!(who_key(&named("Notch")).as_deref(), Some("name:notch"));
+        assert_eq!(who_key(&named("../x")), None);
+        let id = Uuid::from_u128(1);
+        assert_eq!(who_key(&Profile { id: Some(id), name: Some("x".into()), url: None }), Some(format!("id:{}", id.simple())));
+        assert_eq!(who_key(&Profile::default()), None);
+        assert!(Skins::default().head(&Profile { url: Some("https://evil.example/texture/ab".into()), ..Profile::default() }).is_none());
+    }
+
     #[test]
     fn old_skins_get_their_left_limbs_mirrored_from_the_right() {
         let mut image = image::RgbaImage::new(64, 32);
