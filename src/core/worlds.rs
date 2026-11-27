@@ -608,6 +608,8 @@ fn zip_world(path: &Path) -> Result<PathBuf> {
 pub struct Server {
     pub name: String,
     pub address: String,
+    /// The PNG icon the game saved with the entry.
+    pub icon: Option<Vec<u8>>,
 }
 
 /// The servers of the list at `path`, a servers.dat, in its order; empty when it is missing or unreadable.
@@ -641,7 +643,7 @@ fn parse_servers(bytes: &[u8]) -> Result<Vec<Server>> {
             continue;
         }
         for _ in 0..n {
-            let (mut name, mut address, mut hidden) = (String::new(), String::new(), false);
+            let (mut name, mut address, mut hidden, mut icon) = (String::new(), String::new(), false, None);
             loop {
                 let tag = r.u8()?;
                 if tag == 0 {
@@ -650,16 +652,22 @@ fn parse_servers(bytes: &[u8]) -> Result<Vec<Server>> {
                 match (tag, r.string()?.as_str()) {
                     (8, "name") => name = r.string()?,
                     (8, "ip") => address = r.string()?,
+                    (8, "icon") => icon = decode_icon(&r.string()?),
                     (1, "hidden") => hidden = r.u8()? != 0,
                     (tag, _) => r.skip(tag, 2)?,
                 }
             }
             let address = address.trim().to_owned();
             if !address.is_empty() && !hidden {
-                out.push(Server { name: if name.trim().is_empty() { address.clone() } else { name }, address });
+                out.push(Server { name: if name.trim().is_empty() { address.clone() } else { name }, address, icon });
             }
         }
     }
+}
+
+fn decode_icon(text: &str) -> Option<Vec<u8>> {
+    use base64::Engine;
+    base64::engine::general_purpose::STANDARD.decode(text.trim()).ok().filter(|b| !b.is_empty())
 }
 
 fn one_folder(folder: &str) -> bool {
@@ -911,6 +919,11 @@ pub(crate) mod tests {
         b.push(10);
         b.extend_from_slice(&4i32.to_be_bytes());
         for (name, ip, hidden) in [("Farm", "farm.example:25570", 0), ("Minecraft Server", "quick.example", 1), ("", "10.0.0.2", 0), ("Leer", "  ", 0)] {
+            if name == "Farm" {
+                tag(&mut b, 8, "icon");
+                b.extend_from_slice(&8u16.to_be_bytes());
+                b.extend_from_slice(b"iVBORw0K");
+            }
             tag(&mut b, 1, "hidden");
             b.push(hidden);
             tag(&mut b, 8, "name");
@@ -923,7 +936,13 @@ pub(crate) mod tests {
         }
         b.push(0);
         let list = parse_servers(&b).unwrap();
-        assert_eq!(list, vec![Server { name: "Farm".into(), address: "farm.example:25570".into() }, Server { name: "10.0.0.2".into(), address: "10.0.0.2".into() }]);
+        assert_eq!(
+            list,
+            vec![
+                Server { name: "Farm".into(), address: "farm.example:25570".into(), icon: Some(vec![0x89, b'P', b'N', b'G', 0x0d, 0x0a]) },
+                Server { name: "10.0.0.2".into(), address: "10.0.0.2".into(), icon: None }
+            ]
+        );
         for cut in 0..b.len() {
             assert!(parse_servers(&b[..cut]).is_err(), "{cut}");
         }

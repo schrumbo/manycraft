@@ -15,6 +15,7 @@ pub struct Row {
     id: String,
     title: String,
     detail: Option<String>,
+    body: Option<Element>,
     glyph: Option<Icon>,
     leading: Option<Element>,
     trailing: Option<Element>,
@@ -29,13 +30,19 @@ pub struct Row {
 
 impl Row {
     pub fn new(id: impl Into<String>, title: impl Into<String>) -> Self {
-        Self { id: id.into(), title: title.into(), detail: None, glyph: None, leading: None, trailing: None, reveal: None, selected: false, disabled: false, compact: None, height: frame::ROW, on_press: None, on_secondary: None }
+        Self { id: id.into(), title: title.into(), detail: None, body: None, glyph: None, leading: None, trailing: None, reveal: None, selected: false, disabled: false, compact: None, height: frame::ROW, on_press: None, on_secondary: None }
     }
 
     /// A second, quieter line under the title.
     pub fn detail(mut self, detail: impl Into<String>) -> Self {
         self.detail = Some(detail.into());
         self.height = self.height.max(frame::ROW + font::CAPTION + space::XS);
+        self
+    }
+
+    /// Content under the title in place of a detail line; set the height with `height`.
+    pub fn body(mut self, body: impl IntoElement) -> Self {
+        self.body = Some(body.into_element());
         self
     }
 
@@ -171,6 +178,9 @@ impl Component for Row {
         let mut text = rect().width(Size::flex(1.)).spacing(1.).child(line(&t, self.title.clone(), font::BODY, ink).font_weight(if self.selected { FontWeight::SEMI_BOLD } else { FontWeight::NORMAL }));
         if let Some(d) = &self.detail {
             text = text.child(caption(&t, d.clone()));
+        }
+        if let Some(b) = &self.body {
+            text = text.child(b.clone());
         }
         r = r.child(text).content(Content::flex());
         if let Some(tr) = &self.trailing {

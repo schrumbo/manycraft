@@ -11,6 +11,8 @@ use freya::prelude::*;
 use uuid::Uuid;
 
 use super::{Facts, actions, use_extras};
+
+mod servers;
 use crate::app::event::Event as AppEvent;
 use crate::core::fleet::Quick;
 use crate::core::i18n::{tr, trf};
@@ -37,6 +39,7 @@ use crate::view::theme::{Theme, control, font, frame, iconsize, space};
 const TICK: Duration = Duration::from_millis(120);
 const DOUBLE: Duration = Duration::from_millis(400);
 const EXTRA_ROWS: usize = 5;
+const NARROW: f32 = 760.;
 
 thread_local! {
     static BACK: RefCell<Option<(String, PathBuf)>> = const { RefCell::new(None) };
@@ -86,6 +89,7 @@ struct Read {
     snaps: Vec<Snapshot>,
     icons: Vec<Pixels>,
     servers: Vec<Server>,
+    server_icons: Vec<(String, servers::Picture)>,
 }
 
 fn read(dir: &Path) -> Read {
@@ -102,7 +106,8 @@ fn read(dir: &Path) -> Read {
         .collect();
     let snaps = snapshot::list(dir);
     let servers = worlds::servers(&dir.join("servers.dat"));
-    Read { worlds, backups, snaps, icons, servers }
+    let server_icons = servers.iter().filter_map(|s| Some((s.address.clone(), servers::picture(s.icon.as_deref()?)?))).collect();
+    Read { worlds, backups, snaps, icons, servers, server_icons }
 }
 
 #[derive(Clone)]
@@ -114,6 +119,7 @@ struct Scan {
     icons: HashMap<PathBuf, ImageHandle>,
     sizes: HashMap<PathBuf, u64>,
     servers: Vec<Server>,
+    server_icons: HashMap<String, ImageHandle>,
 }
 
 impl Scan {
@@ -928,11 +934,12 @@ fn use_page(store: Store, f: &Facts) -> Page {
             if latest.get() != stamp {
                 return;
             }
-            let found = found.unwrap_or(Read { worlds: Vec::new(), backups: Vec::new(), snaps: Vec::new(), icons: Vec::new(), servers: Vec::new() });
+            let found = found.unwrap_or(Read { worlds: Vec::new(), backups: Vec::new(), snaps: Vec::new(), icons: Vec::new(), servers: Vec::new(), server_icons: Vec::new() });
             let icons = found.icons.into_iter().filter_map(|(d, w, h, rgba)| Some((d, ImageHandle::from_rgba(w, h, Bytes::from(rgba), AlphaType::Unpremul)?))).collect();
+            let server_icons = found.server_icons.into_iter().filter_map(|(a, p)| Some((a, servers::handle(p)?))).collect();
             let dirs: Vec<PathBuf> = found.worlds.iter().map(|w| w.dir.clone()).collect();
             let sizes = kept_sizes(scan, &id);
-            let next = Scan { id: id.clone(), worlds: found.worlds, backups: found.backups, snaps: found.snaps, icons, sizes, servers: found.servers };
+            let next = Scan { id: id.clone(), worlds: found.worlds, backups: found.backups, snaps: found.snaps, icons, sizes, servers: found.servers, server_icons };
             let slots = next.slots();
             scan.set(Some(Rc::new(next)));
             let back = BACK.with(|b| {
@@ -976,12 +983,12 @@ struct Entry {
     play: Option<Go>,
 }
 
-/// One row of the list: a world, then the sections for servers and for saved states.
+/// One row of a list: a world, a server or a section for saved states.
 #[derive(Clone)]
 enum Line {
     World(Entry),
     Heading(String),
-    Server(usize, Server, Go),
+    Server(servers::Entry),
     Snapshot(usize, Snapshot),
     Taking(String),
 }
@@ -1048,31 +1055,6 @@ fn row(t: &Theme, page: &Page, at: usize, entry: &Entry) -> Element {
         .into_element()
 }
 
-/// A server of the instance's list, with Spielen while the pointer rests on it or it is selected.
-struct ServerLine {
-    at: usize,
-    server: Server,
-    go: Go,
-    chosen: State<Option<usize>>,
-}
-
-impl PartialEq for ServerLine {
-    fn eq(&self, _: &Self) -> bool {
-        false
-    }
-}
-
-impl Component for ServerLine {
-    fn render(&self) -> impl IntoElement {
-        let (at, mut chosen) = (self.at, self.chosen);
-        let mut r = Row::new(format!("instance.servers.row.{at}"), self.server.name.clone()).glyph(Icon::Globe).selected(*chosen.read() == Some(at)).on_press(move |()| chosen.set(Some(at)));
-        if self.server.name != self.server.address {
-            r = r.detail(self.server.address.clone());
-        }
-        r.height(files::WORLD_ROW).reveal(play_button(format!("instance.servers.play.{at}"), &self.go))
-    }
-}
-
 fn heading_row(t: &Theme, text: &str) -> Element {
     rect().width(Size::fill()).height(Size::px(files::WORLD_ROW)).padding((0., space::S, space::XS, space::S)).main_align(Alignment::End).child(strong(t, text.to_owned(), font::CALLOUT, t.text2)).into_element()
 }
@@ -1084,13 +1066,9 @@ fn snapshot_row(page: &Page, at: usize, snap: &Snapshot) -> Element {
     Row::new(format!("instance.worlds.snapshot.row.{at}"), snap.reason.label()).glyph(Icon::Undo).detail(detail).height(files::WORLD_ROW).trailing(button).into_element()
 }
 
-/// The servers and the saved states below the worlds.
-fn sections(page: &Page, servers: &[Server], snaps: &[Snapshot], taking: Option<f32>) -> Vec<Line> {
+/// The saved states below the worlds.
+fn sections(snaps: &[Snapshot], taking: Option<f32>) -> Vec<Line> {
     let mut out = Vec::new();
-    if !servers.is_empty() {
-        out.push(Line::Heading(tr("Server")));
-        out.extend(servers.iter().enumerate().map(|(at, s)| Line::Server(at, s.clone(), page.play_server(&s.address))));
-    }
     if !snaps.is_empty() || taking.is_some() {
         out.push(Line::Heading(tr("Vor Änderungen gesichert")));
         if let Some(done) = taking {
@@ -1105,7 +1083,7 @@ fn line_at(item: VirtualItem, d: &Listing) -> Element {
     let body = match d.lines.get(item.index) {
         Some(Line::World(entry)) => row(&d.theme, &d.page, item.index, entry),
         Some(Line::Heading(text)) => heading_row(&d.theme, text),
-        Some(Line::Server(at, server, go)) => ServerLine { at: *at, server: server.clone(), go: go.clone(), chosen: d.chosen }.into_element(),
+        Some(Line::Server(entry)) => servers::ServerLine { entry: entry.clone(), chosen: d.chosen }.into_element(),
         Some(Line::Snapshot(at, snap)) => snapshot_row(&d.page, *at, snap),
         Some(Line::Taking(text)) => Row::new("instance.worlds.snapshot.taking", text.clone()).glyph(Icon::Undo).height(files::WORLD_ROW).into_element(),
         None => return rect().key(item.index).height(Size::px(item.size)).into_element(),
@@ -1113,12 +1091,11 @@ fn line_at(item: VirtualItem, d: &Listing) -> Element {
     rect().key(item.index).width(Size::fill()).height(Size::px(item.size)).child(body).into_element()
 }
 
-fn list(t: &Rc<Theme>, page: &Page, chosen: State<Option<usize>>, lines: Vec<Line>) -> Element {
-    let (scroll, mut view) = (page.scroll, page.view);
+fn list(t: &Rc<Theme>, page: &Page, chosen: State<Option<usize>>, scroll: ScrollController, mut view: State<f32>, item: f32, lines: Vec<Line>) -> Element {
     let count = lines.len();
     VirtualScrollView::new_with_data_controlled(Listing { theme: t.clone(), page: page.clone(), chosen, lines }, line_at, scroll)
         .length(count)
-        .item_size(files::WORLD_ROW)
+        .item_size(item)
         .scroll_with_arrows(false)
         .on_sized(move |e: Event<SizedEventData>| view.set_if_modified(Bounds::of(&e).h))
         .into_element()
@@ -1173,6 +1150,9 @@ impl Component for Worlds {
         let (view, scroll) = (page.view, page.scroll);
         let mut dropping = use_state(|| false);
         let server_at = use_state(|| None::<usize>);
+        let server_scroll = use_hook(|| ScrollController::new(0, 0));
+        let server_view = use_state(|| 0.);
+        let mut width = use_state(|| f32::MAX);
         let _ = page.tick.read();
         let current = page.scan.read().clone().filter(|s| s.id == page.id);
         let selected = page.selected.read().clone();
@@ -1180,12 +1160,15 @@ impl Component for Worlds {
         let at = index_of(&selected, &slots);
         let snaps = current.as_ref().map(|s| s.snaps.clone()).unwrap_or_default();
         use_extras(page.extras(&slots, at, &snaps));
+        let proxied = page.pick.or(page.target).is_some_and(|a| store.model.read().account(a).is_some_and(|a| a.proxy.is_some()));
+        let addresses = current.as_ref().map(|s| s.servers.iter().map(|s| s.address.clone()).collect()).unwrap_or_default();
+        let pings = servers::use_pings(&page.id, addresses, proxied);
         let Some(scan) = current else {
             return rect().width(Size::fill()).height(Size::fill()).center().child(secondary(&t, tr("Welten werden gelesen …"))).into_element();
         };
         let taking = store.ui.instance.busy.read().get(&page.id).and_then(|b| b.progress);
         let outcome = page.outcome.read().clone().map(|o| outcome_view(&t, &o, page.details));
-        let extra = sections(&page, &scan.servers, &snaps, taking);
+        let extra = sections(&snaps, taking);
         let key_page = page.clone();
         let drop_page = page.clone();
         let mut root = rect()
@@ -1215,6 +1198,9 @@ impl Component for Worlds {
                 .child(strong(&t, tr("Zum Hinzufügen loslassen"), font::BODY, t.accent_text))
                 .into_element()
         });
+        let two = !scan.servers.is_empty();
+        let wide = two && *width.read() >= NARROW;
+        let mut col = column(wide);
         if slots.is_empty() {
             let adder = page.clone();
             let adding = page.importing();
@@ -1224,7 +1210,7 @@ impl Component for Worlds {
                 actions = actions.child(play);
             }
             let caption = adding.unwrap_or_else(|| tr("Starte das Spiel und lege eine Welt an."));
-            root = root.child(
+            col = col.child(
                 rect()
                     .width(Size::fill())
                     .height(Size::flex(1.))
@@ -1237,58 +1223,83 @@ impl Component for Worlds {
                     .child(actions.child(add)),
             );
             if let Some(o) = outcome {
-                root = root.child(o);
+                col = col.child(o);
             }
             if !extra.is_empty() {
                 let rows = extra.len().min(EXTRA_ROWS) as f32;
-                root = root.child(rect().width(Size::fill()).height(Size::px(files::WORLD_ROW * rows)).padding((0., space::S)).child(list(&t, &page, server_at, extra)));
+                col = col.child(rect().width(Size::fill()).height(Size::px(files::WORLD_ROW * rows)).padding((0., space::S)).child(list(&t, &page, server_at, page.scroll, page.view, files::WORLD_ROW, extra)));
             }
-            if let Some(w) = wash {
-                root = root.child(w);
+        } else {
+            col = col.child(toolbar(&t, &page, &scan));
+            if let Some(o) = outcome {
+                col = col.child(o);
             }
-            return root.into_element();
-        }
-        root = root.child(toolbar(&t, &page, &scan));
-        if let Some(o) = outcome {
-            root = root.child(o);
-        }
-        let playing: Vec<Uuid> = {
-            let m = store.model.read();
-            m.games.values().filter(|g| g.instance_id == page.id && g.phase.is_active()).map(|g| g.account_id).collect()
-        };
-        let mut lines: Vec<Line> = slots
-            .iter()
-            .enumerate()
-            .map(|(n, slot)| {
-                let busy = page.busy(slot);
-                let (title, picture, lone, account) = match slot {
-                    Slot::World(w) => (w.name().to_owned(), scan.icons.get(&w.dir).cloned(), false, Some(w.account)),
-                    Slot::Lone(b) => (b.name.clone(), None, true, None),
-                };
-                let play = match slot {
-                    Slot::World(w) => page.play_world(w, busy.is_some()),
-                    Slot::Lone(_) => None,
-                };
-                Line::World(Entry {
-                    key: slot.key().to_path_buf(),
-                    title,
-                    detail: page.line(slot, &scan),
-                    selected: at == Some(n),
-                    lone,
-                    picture,
-                    playing: busy.is_none() && account.is_some_and(|a| playing.contains(&a)),
-                    working: busy.as_ref().map(work_text),
-                    play,
+            let playing: Vec<Uuid> = {
+                let m = store.model.read();
+                m.games.values().filter(|g| g.instance_id == page.id && g.phase.is_active()).map(|g| g.account_id).collect()
+            };
+            let mut lines: Vec<Line> = slots
+                .iter()
+                .enumerate()
+                .map(|(n, slot)| {
+                    let busy = page.busy(slot);
+                    let (title, picture, lone, account) = match slot {
+                        Slot::World(w) => (w.name().to_owned(), scan.icons.get(&w.dir).cloned(), false, Some(w.account)),
+                        Slot::Lone(b) => (b.name.clone(), None, true, None),
+                    };
+                    let play = match slot {
+                        Slot::World(w) => page.play_world(w, busy.is_some()),
+                        Slot::Lone(_) => None,
+                    };
+                    Line::World(Entry {
+                        key: slot.key().to_path_buf(),
+                        title,
+                        detail: page.line(slot, &scan),
+                        selected: at == Some(n),
+                        lone,
+                        picture,
+                        playing: busy.is_none() && account.is_some_and(|a| playing.contains(&a)),
+                        working: busy.as_ref().map(work_text),
+                        play,
+                    })
                 })
-            })
-            .collect();
-        lines.extend(extra);
-        root = root.child(rect().width(Size::fill()).height(Size::flex(1.)).padding((0., space::S)).child(list(&t, &page, server_at, lines)));
+                .collect();
+            lines.extend(extra);
+            col = col.child(rect().width(Size::fill()).height(Size::flex(1.)).padding((0., space::S)).child(list(&t, &page, server_at, page.scroll, page.view, files::WORLD_ROW, lines)));
+
+        }
+        let body = if two {
+            let pinged = pings.read().clone();
+            let entries: Vec<Line> = scan
+                .servers
+                .iter()
+                .enumerate()
+                .map(|(at, s)| Line::Server(servers::Entry { at, server: s.clone(), go: page.play_server(&s.address), saved: scan.server_icons.get(&s.address).cloned(), ping: pinged.get(&s.address).cloned() }))
+                .collect();
+            let side = column(wide)
+                .child(server_bar(&t, scan.servers.len()))
+                .child(rect().width(Size::fill()).height(Size::flex(1.)).padding((0., space::S)).child(list(&t, &page, server_at, server_scroll, server_view, servers::ROW, entries)));
+            let both = rect().width(Size::fill()).height(Size::flex(1.)).content(Content::flex()).spacing(space::S).on_sized(move |e: Event<SizedEventData>| width.set_if_modified(Bounds::of(&e).w / crate::view::kit::scale()));
+            (if wide { both.horizontal() } else { both }).child(col).child(side).into_element()
+        } else {
+            col.into_element()
+        };
+        root = root.child(body);
         if let Some(w) = wash {
             root = root.child(w);
         }
         root.into_element()
     }
+}
+
+fn column(wide: bool) -> Rect {
+    let col = rect().content(Content::flex());
+    if wide { col.width(Size::flex(1.)).height(Size::fill()) } else { col.width(Size::fill()).height(Size::flex(1.)) }
+}
+
+fn server_bar(t: &Theme, count: usize) -> Element {
+    let text = if count == 1 { tr("1 Server") } else { trf("%lld Server", &[&count]) };
+    rect().width(Size::fill()).padding(space::L).horizontal().cross_align(Alignment::Center).spacing(space::XS).child(strong(t, tr("Server"), font::BODY, t.text1)).child(secondary(t, text)).into_element()
 }
 
 fn toolbar(t: &Theme, page: &Page, scan: &Scan) -> Element {
@@ -1302,5 +1313,5 @@ fn toolbar(t: &Theme, page: &Page, scan: &Scan) -> Element {
     let count = page.importing().unwrap_or(count);
     let adder = page.clone();
     let add = Button::new("instance.worlds.add", tr("Welt hinzufügen…")).glyph(Icon::Plus).busy(page.importing().is_some()).disabled(page.add_blocked()).on_press(move |_| adder.ask_import());
-    rect().width(Size::fill()).padding(space::L).horizontal().cross_align(Alignment::Center).spacing(space::XS).content(Content::flex()).child(rect().width(Size::flex(1.)).child(secondary(t, count))).child(add).into_element()
+    rect().width(Size::fill()).padding(space::L).horizontal().cross_align(Alignment::Center).spacing(space::XS).content(Content::flex()).child(rect().width(Size::flex(1.)).horizontal().cross_align(Alignment::Center).spacing(space::XS).child(strong(t, tr("Welten"), font::BODY, t.text1)).child(secondary(t, count))).child(add).into_element()
 }

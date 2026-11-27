@@ -53,6 +53,7 @@ pub mod modicons;
 #[allow(dead_code)]
 pub mod modmeta;
 pub mod modrinth;
+pub mod motd;
 pub mod mrpack;
 pub mod net;
 pub mod online;

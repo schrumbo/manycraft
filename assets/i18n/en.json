@@ -2453,5 +2453,9 @@
   "An %@": "To %@",
   "An 1 Konto": "To 1 account",
   "An %lld ausgewählte Konten": "To %lld selected accounts",
-  "An alle %lld Konten": "To all %lld accounts"
+  "An alle %lld Konten": "To all %lld accounts",
+  "1 Server": "1 server",
+  "%lld Server": "%lld servers",
+  "%lld ms": "%lld ms",
+  "Nicht erreichbar": "Unreachable"
 }
