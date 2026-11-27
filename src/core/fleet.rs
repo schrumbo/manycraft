@@ -174,6 +174,13 @@ impl Target {
     }
 }
 
+impl Target {
+    /// Whether the pictures of this connection-only account use the packs it accepts: the batch switch, and an accepted pack.
+    fn pack_art(&self) -> bool {
+        self.connection_only() && self.packs() == Packs::Accept && self.batch.as_ref().is_some_and(|b| b.pack_art)
+    }
+}
+
 struct Shared {
     mods: PathBuf,
     config: PathBuf,
@@ -1747,7 +1754,7 @@ fn connect_one(target: &Target, account: &Account, key: &str, events: &Sender<ip
     let address = target.join().context("no server")?.to_owned();
     let conduct = target.batch.as_ref().map(|b| b.conduct_hashes(&address)).unwrap_or_default();
     let renewing = session.is_some().then(|| account.clone());
-    let spec = headless::Spec { key: key.to_owned(), address, name: account.name.clone(), uuid: account.id, session, account: renewing, version: target.instance.game_version.clone(), packs: target.packs(), proxy, conduct };
+    let spec = headless::Spec { key: key.to_owned(), address, name: account.name.clone(), uuid: account.id, session, account: renewing, version: target.instance.game_version.clone(), packs: target.packs(), pack_art: target.pack_art(), proxy, conduct };
     match headless::start(spec, events.clone()) {
         Ok(connection) => Ok(Box::new(Linked::new(connection))),
         Err(e) => Err(match e.downcast_ref::<headless::Refused>() {
@@ -3488,6 +3495,15 @@ mod tests {
         assert_eq!(t.packs(), Packs::Decline);
         t.batch.as_mut().unwrap().packs = Packs::Accept;
         assert_eq!(t.packs(), Packs::Accept);
+        assert!(t.pack_art(), "on by default");
+        t.batch.as_mut().unwrap().pack_art = false;
+        assert!(!t.pack_art(), "the batch switch turns it off");
+        t.batch.as_mut().unwrap().pack_art = true;
+        t.batch.as_mut().unwrap().packs = Packs::Decline;
+        assert!(!t.pack_art(), "a declined pack has nothing to show");
+        t.batch.as_mut().unwrap().packs = Packs::Accept;
+        t.batch.as_mut().unwrap().mode = RunMode::Windows;
+        assert!(!t.pack_art(), "only connection-only batches draw pictures");
     }
 
     #[test]

@@ -174,12 +174,20 @@ pub struct Conduct {
 }
 
 /// How a batch runs unattended: how its games run, screenshots, and how it answers resource packs.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Unattended {
     pub mode: RunMode,
     pub screenshots: Option<u32>,
     pub packs: Packs,
+    /// Whether a connection-only game's pictures use the packs it accepted.
+    pub pack_art: bool,
     pub after_death: AfterDeath,
+}
+
+impl Default for Unattended {
+    fn default() -> Self {
+        Self { mode: RunMode::default(), screenshots: None, packs: Packs::default(), pack_art: true, after_death: AfterDeath::default() }
+    }
 }
 
 /// A group of accounts that all play the same instance with the same run settings.
@@ -229,9 +237,20 @@ pub struct Batch {
     /// What the games answer when a server offers a resource pack; a value from a newer version reads as the default.
     #[serde(default, deserialize_with = "lenient_packs", skip_serializing_if = "Packs::is_ask")]
     pub packs: Packs,
+    /// Whether a connection-only game's pictures use the resource packs it accepted from the server.
+    #[serde(default = "yes", skip_serializing_if = "is_true")]
+    pub pack_art: bool,
     /// What a connection-only account does after it died.
     #[serde(default, skip_serializing_if = "AfterDeath::is_respawn")]
     pub after_death: AfterDeath,
+}
+
+fn yes() -> bool {
+    true
+}
+
+fn is_true(on: &bool) -> bool {
+    *on
 }
 
 fn lenient_mode<'de, D: Deserializer<'de>>(d: D) -> std::result::Result<RunMode, D::Error> {
@@ -289,6 +308,7 @@ impl Batch {
             conduct: Vec::new(),
             screenshots: None,
             packs: Packs::Ask,
+            pack_art: true,
             after_death: AfterDeath::Respawn,
         }
     }
@@ -331,7 +351,7 @@ impl Batch {
 
     /// Its unattended settings.
     pub fn unattended(&self) -> Unattended {
-        Unattended { mode: self.mode, screenshots: self.screenshots.filter(|m| SCREENSHOT_MINUTES.contains(m)), packs: self.packs.for_mode(self.mode), after_death: self.after_death }
+        Unattended { mode: self.mode, screenshots: self.screenshots.filter(|m| SCREENSHOT_MINUTES.contains(m)), packs: self.packs.for_mode(self.mode), pack_art: self.pack_art, after_death: self.after_death }
     }
 
     /// Takes over `u`; an interval it does not offer reads as none.
@@ -339,6 +359,7 @@ impl Batch {
         self.mode = u.mode;
         self.screenshots = u.screenshots.filter(|m| SCREENSHOT_MINUTES.contains(m));
         self.packs = u.packs.for_mode(u.mode);
+        self.pack_art = u.pack_art;
         self.after_death = u.after_death;
     }
 
@@ -819,14 +840,20 @@ mod tests {
     fn unattended_settings_round_trip_and_read_old_or_odd_files_as_off() {
         let dir = tempfile::tempdir().unwrap();
         let mut b = Batch::new("a", "i1");
-        b.set_unattended(Unattended { mode: RunMode::Hidden, screenshots: Some(15), packs: Packs::Decline, after_death: AfterDeath::Wait });
+        b.set_unattended(Unattended { mode: RunMode::Hidden, screenshots: Some(15), packs: Packs::Decline, pack_art: false, after_death: AfterDeath::Wait });
         save_in(dir.path(), &b).unwrap();
         assert_eq!(load_all_in(dir.path()).unwrap(), vec![b.clone()]);
-        assert_eq!(b.unattended(), Unattended { mode: RunMode::Hidden, screenshots: Some(15), packs: Packs::Decline, after_death: AfterDeath::Wait });
+        assert_eq!(b.unattended(), Unattended { mode: RunMode::Hidden, screenshots: Some(15), packs: Packs::Decline, pack_art: false, after_death: AfterDeath::Wait });
         let read = |extra: &str| serde_json::from_str::<Batch>(&format!(r#"{{"id":"a1","name":"A","instance_id":"i1"{extra}}}"#)).unwrap().unattended();
         assert_eq!(read(""), Unattended::default(), "a batch from before headless runs with windows and asks");
         assert_eq!(read(r#","screenshots":7,"packs":"maybe""#), Unattended::default(), "an interval it does not offer and an unknown answer read as off and ask");
-        assert_eq!(read(r#","headless":true,"screenshots":60,"packs":"accept""#), Unattended { mode: RunMode::Hidden, screenshots: Some(60), packs: Packs::Accept, after_death: AfterDeath::Respawn }, "an early build's headless reads as the hidden game");
+        assert_eq!(read(r#","headless":true,"screenshots":60,"packs":"accept""#), Unattended { mode: RunMode::Hidden, screenshots: Some(60), packs: Packs::Accept, pack_art: true, after_death: AfterDeath::Respawn }, "an early build's headless reads as the hidden game");
+        assert!(read("").pack_art, "a batch from before the switch uses the packs");
+        assert!(!read(r#","pack_art":false"#).pack_art);
+        let mut off = Batch::headless("o");
+        off.pack_art = false;
+        assert!(serde_json::to_string(&off).unwrap().contains(r#""pack_art":false"#));
+        assert!(!serde_json::to_string(&Batch::headless("o")).unwrap().contains("pack_art"), "the default is not written");
         assert_eq!(read(r#","after_death":"wait""#).after_death, AfterDeath::Wait);
         assert_eq!(read(r#","after_death":"from_the_future""#).after_death, AfterDeath::Respawn, "an unknown value reads as the default");
         assert_eq!(read("").after_death, AfterDeath::Respawn, "a batch from before the setting respawns its dead");

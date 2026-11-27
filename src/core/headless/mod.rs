@@ -21,6 +21,7 @@ mod picture;
 pub mod render;
 pub mod resume;
 mod screen;
+mod serverpack;
 mod signing;
 mod status;
 mod text;
@@ -63,6 +64,8 @@ pub struct Spec {
     /// The Minecraft version the batch plays, which picks the protocol.
     pub version: String,
     pub packs: Packs,
+    /// Whether the pictures layer the packs this connection accepts over the game's own art.
+    pub pack_art: bool,
     /// The account's proxy. Connection-only accounts cannot use one yet, so [`start`] refuses an account that has one.
     pub proxy: Option<Proxy>,
     /// Hashes of the Codes of Conduct this batch already accepted on this server (see [`conduct`]); the same text is

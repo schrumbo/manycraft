@@ -20,6 +20,7 @@ use super::maps::Maps;
 use super::picture::{self, Request, View};
 use super::render::hud::Hud;
 use super::screen::Screen;
+use super::serverpack::{self, Stack};
 use super::signing::{Seen, Signature, Signer};
 use super::status::Status;
 use super::Spec;
@@ -35,6 +36,7 @@ use crate::core::batch::Packs;
 use crate::core::chat_pace::{Next, Queue};
 use crate::core::chat_text::Run;
 use crate::core::fleet::Resolved;
+use crate::core::proxy::Proxy;
 use crate::core::ipc::{ChatKind, ChatOutcome, ChatRefusal, DisconnectCause, Event, FromMod, Offer, StateKind, ToMod};
 use crate::core::settings;
 use crate::core::shots::{self, Moment};
@@ -115,6 +117,9 @@ struct Link {
     phase: Phase,
     control: Option<Control>,
     packs: Packs,
+    pack_art: bool,
+    proxy: Option<Proxy>,
+    stack: Arc<Mutex<Stack>>,
     held: VecDeque<Held>,
     conduct: HashSet<String>,
     server: String,
@@ -162,6 +167,9 @@ impl Shared {
             phase: Phase::Login,
             control: None,
             packs: spec.packs,
+            pack_art: spec.pack_art,
+            proxy: spec.proxy.clone(),
+            stack: Arc::default(),
             held: VecDeque::new(),
             conduct: spec.conduct.iter().cloned().collect(),
             server: crate::core::fleet::server_name(&spec.address),
@@ -1040,12 +1048,17 @@ fn configuration(shared: &Shared, link: &mut Link, id: i32, r: &mut In, types: &
 
 fn pushed(shared: &Shared, link: &mut Link, r: &mut In) -> Result<()> {
     let id = r.uuid()?;
-    let _url = r.string().unwrap_or_default();
-    let _hash = r.string().unwrap_or_default();
+    let url = r.string().unwrap_or_default();
+    let hash = r.string().unwrap_or_default();
     let required = r.bool().unwrap_or(false);
     let text = r.optional_nbt().ok().flatten().map(|p| text::line(&p).text);
     match link.packs {
-        Packs::Accept => answer_pack(link, id, true),
+        Packs::Accept => {
+            if link.pack_art {
+                download(link, id, url, hash);
+            }
+            answer_pack(link, id, true)
+        }
         Packs::Decline => answer_pack(link, id, false),
         Packs::Ask => {
             link.held.retain(|h| !matches!(h, Held::Pack { id: held, .. } if *held == id));
@@ -1056,8 +1069,29 @@ fn pushed(shared: &Shared, link: &mut Link, r: &mut In) -> Result<()> {
     }
 }
 
+/// Fetches a pushed pack in the background for the pictures; the answer to the server does not wait for it.
+fn download(link: &mut Link, id: Uuid, url: String, hash: String) {
+    let stack = Arc::clone(&link.stack);
+    stack.lock().unwrap_or_else(PoisonError::into_inner).push(id);
+    let proxy = link.proxy.clone();
+    let spawned = thread::Builder::new().name("server-pack".into()).spawn({
+        let stack = Arc::clone(&stack);
+        move || {
+            let got = serverpack::fetch(&url, Some(hash.as_str()).filter(|h| !h.is_empty()), proxy.as_ref());
+            if let Err(e) = &got {
+                eprintln!("server pack not downloaded: {e:#}");
+            }
+            stack.lock().unwrap_or_else(PoisonError::into_inner).finish(id, got.ok());
+        }
+    });
+    if spawned.is_err() {
+        stack.lock().unwrap_or_else(PoisonError::into_inner).finish(id, None);
+    }
+}
+
 fn popped(shared: &Shared, link: &mut Link, r: &mut In) -> Result<()> {
     let id = if r.bool()? { Some(r.uuid()?) } else { None };
+    link.stack.lock().unwrap_or_else(PoisonError::into_inner).pop(id);
     link.held.retain(|h| !matches!(h, Held::Pack { id: held, .. } if id.is_none_or(|id| id == *held)));
     shared.settle(link);
     Ok(())
@@ -1420,7 +1454,7 @@ mod tests {
     use super::*;
 
     fn spec() -> Spec {
-        Spec { key: "k".into(), address: "127.0.0.1:1".into(), name: "Dev".into(), uuid: Uuid::nil(), session: None, account: None, version: "26.3".into(), packs: Packs::Accept, proxy: None, conduct: Vec::new() }
+        Spec { key: "k".into(), address: "127.0.0.1:1".into(), name: "Dev".into(), uuid: Uuid::nil(), session: None, account: None, version: "26.3".into(), packs: Packs::Accept, pack_art: false, proxy: None, conduct: Vec::new() }
     }
 
     fn shared() -> Shared {
@@ -1703,7 +1737,7 @@ mod tests {
     fn health_and_food_are_reported_when_they_change_and_zero_health_is_a_death() {
         use play::clientbound as p;
         let (tx, rx) = std::sync::mpsc::channel();
-        let spec = Spec { key: "k".into(), address: "127.0.0.1:1".into(), name: "Dev".into(), uuid: Uuid::nil(), session: None, account: None, version: "26.3".into(), packs: Packs::Accept, proxy: None, conduct: Vec::new() };
+        let spec = Spec { key: "k".into(), address: "127.0.0.1:1".into(), name: "Dev".into(), uuid: Uuid::nil(), session: None, account: None, version: "26.3".into(), packs: Packs::Accept, pack_art: false, proxy: None, conduct: Vec::new() };
         let shared = Shared::new(&spec, tx);
         let mut link = shared.lock();
         link.phase = Phase::Play;
@@ -1723,7 +1757,7 @@ mod tests {
     fn a_change_of_world_takes_one_screenshot_once_the_player_stands_in_it() {
         use play::clientbound as p;
         let (tx, rx) = std::sync::mpsc::channel();
-        let spec = Spec { key: "k".into(), address: "127.0.0.1:1".into(), name: "Dev".into(), uuid: Uuid::nil(), session: None, account: None, version: "26.3".into(), packs: Packs::Accept, proxy: None, conduct: Vec::new() };
+        let spec = Spec { key: "k".into(), address: "127.0.0.1:1".into(), name: "Dev".into(), uuid: Uuid::nil(), session: None, account: None, version: "26.3".into(), packs: Packs::Accept, pack_art: false, proxy: None, conduct: Vec::new() };
         let shared = Shared::new(&spec, tx);
         let mut link = shared.lock();
         link.phase = Phase::Play;

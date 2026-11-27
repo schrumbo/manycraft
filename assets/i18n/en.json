@@ -2453,5 +2453,8 @@
   "An %@": "To %@",
   "An 1 Konto": "To 1 account",
   "An %lld ausgewählte Konten": "To %lld selected accounts",
-  "An alle %lld Konten": "To all %lld accounts"
+  "An alle %lld Konten": "To all %lld accounts",
+  "Server-Ressourcenpakete beim Bild nutzen": "Use server resource packs in pictures",
+  "Das Bild zeigt Texturen, Items und Schriften des Server-Pakets. Es wird einmal geladen und von allen Konten geteilt.": "The picture shows the server pack's textures, items and fonts. It is downloaded once and shared by all accounts.",
+  "Das Bild zeigt nur das normale Minecraft, auch wenn das Paket angenommen wurde.": "The picture shows plain Minecraft only, even though the pack was accepted."
 }

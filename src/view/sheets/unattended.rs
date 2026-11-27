@@ -156,6 +156,23 @@ pub fn packs_line(mut state: State<Unattended>, running: bool, lock: &Option<Str
     Line::new("batch.packs.row", tr("Ressourcenpakete vom Server")).hint(text).control(control)
 }
 
+/// Whether the pictures of connection-only games draw with the resource packs they accepted, instead of plain Minecraft.
+pub fn pack_art_line(state: State<Unattended>, lock: &Option<String>) -> Line {
+    let on = state.read().pack_art;
+    let label = tr("Server-Ressourcenpakete beim Bild nutzen");
+    let toggle = move || {
+        let mut state = state;
+        let mut u = state.write();
+        u.pack_art = !u.pack_art;
+    };
+    let text = if on { tr("Das Bild zeigt Texturen, Items und Schriften des Server-Pakets. Es wird einmal geladen und von allen Konten geteilt.") } else { tr("Das Bild zeigt nur das normale Minecraft, auch wenn das Paket angenommen wurde.") };
+    let mut row = Line::new("batch.pack_art.row", label.clone()).hint(text).control(Switch::new("batch.pack_art", label, on).disabled(lock.is_some()).on_toggle(move |_| toggle()));
+    if lock.is_none() {
+        row = row.on_press(move |_| toggle());
+    }
+    row
+}
+
 /// Whether a dead connection-only game respawns on its own after a short delay.
 pub fn respawn_line(state: State<Unattended>, lock: &Option<String>) -> Line {
     let on = state.read().after_death == AfterDeath::Respawn;
