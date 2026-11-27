@@ -4,13 +4,16 @@
 use serde_json::{Map, Value};
 
 use super::v777::TEXTS;
-use crate::core::chat_text::Run;
+use crate::core::chat_text::{self, Action, Run};
 
 /// The game's NBT nests at most 512 containers; a component walks one level per container.
 const MAX_DEPTH: usize = 520;
 const MAX_CHARS: usize = 8192;
 const MAX_VISITS: usize = 4096;
 const MAX_KEYS: usize = 16;
+const MAX_EVENTS: usize = 64;
+const MAX_TIP_RUNS: usize = 32;
+const MAX_TIP_CHARS: usize = 512;
 
 /// A component read for the manager: its text, its styled runs and every translation key in it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -20,18 +23,54 @@ pub struct Line {
     pub keys: Vec<String>,
 }
 
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
+/// A line being read: what is read so far, the events its styles point to, the style of its last run, and whether it is a
+/// tooltip, which has no events of its own.
+#[derive(Default)]
+struct Out {
+    line: Line,
+    events: Vec<Event>,
+    last: Option<Style>,
+    nested: bool,
+}
+
+impl std::ops::Deref for Out {
+    type Target = Line;
+
+    fn deref(&self) -> &Line {
+        &self.line
+    }
+}
+
+impl std::ops::DerefMut for Out {
+    fn deref_mut(&mut self) -> &mut Line {
+        &mut self.line
+    }
+}
+
+/// What a click and a hover on a stretch of a component do.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct Event {
+    act: Option<Action>,
+    tip: Vec<Run>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct Style {
     color: Option<u32>,
     bold: bool,
     italic: bool,
     underline: bool,
     strike: bool,
+    event: Option<usize>,
 }
 
 /// Reads `component`.
 pub fn line(component: &Value) -> Line {
-    let mut out = Line::default();
+    read(component, false)
+}
+
+fn read(component: &Value, nested: bool) -> Line {
+    let mut out = Out { nested, ..Out::default() };
     let mut left = MAX_VISITS;
     let mut work = vec![Work::Value(component, Style::default(), 0)];
     while let Some(item) = work.pop() {
@@ -43,7 +82,7 @@ pub fn line(component: &Value) -> Line {
             Work::Value(value, style, depth) => visit(value, style, depth, &mut out, &mut left, &mut work),
         }
     }
-    out
+    out.line
 }
 
 /// What a component still has to show, in the order it shows it; a stack of these replaces recursion, so the deepest
@@ -56,10 +95,10 @@ enum Work<'a> {
 /// The style `component` (or a style compound) sets at its top level, as a run without text.
 pub fn style(component: &Value) -> Run {
     let style = match component {
-        Value::Object(map) => styled(map, Style::default()),
+        Value::Object(map) => styled(map, Style::default(), None),
         _ => Style::default(),
     };
-    Run { text: String::new(), color: style.color, bold: style.bold, italic: style.italic, underline: style.underline, strike: style.strike }
+    Run { text: String::new(), color: style.color, bold: style.bold, italic: style.italic, underline: style.underline, strike: style.strike, ..Run::default() }
 }
 
 /// The English text of translation `key` with `args` filled in, as the game would show it.
@@ -75,27 +114,30 @@ pub fn english(key: &str) -> Option<&'static str> {
     TEXTS.binary_search_by(|(k, _)| (*k).cmp(key)).ok().map(|i| TEXTS[i].1)
 }
 
-fn push(out: &mut Line, text: &str, style: Style) {
+fn push(out: &mut Out, text: &str, style: Style) {
     if text.is_empty() || out.text.len() >= MAX_CHARS {
         return;
     }
     let room = MAX_CHARS - out.text.len();
     let text = if text.len() > room { &text[..text.floor_char_boundary(room)] } else { text };
     out.text.push_str(text);
-    if let Some(last) = out.runs.last_mut()
-        && style_of(last) == style
+    if out.last == Some(style)
+        && let Some(last) = out.runs.last_mut()
     {
         last.text.push_str(text);
         return;
     }
-    out.runs.push(Run { text: text.to_owned(), color: style.color, bold: style.bold, italic: style.italic, underline: style.underline, strike: style.strike });
+    let (act, tip) = style.event.and_then(|i| out.events.get(i)).map_or((None, Vec::new()), |e| (e.act.clone(), e.tip.clone()));
+    out.last = Some(style);
+    out.runs.push(Run { text: text.to_owned(), color: style.color, bold: style.bold, italic: style.italic, underline: style.underline, strike: style.strike, act, tip });
 }
 
-fn style_of(run: &Run) -> Style {
-    Style { color: run.color, bold: run.bold, italic: run.italic, underline: run.underline, strike: run.strike }
+fn style_in(map: &Map<String, Value>, style: Style, out: &mut Out) -> Style {
+    let nested = out.nested;
+    styled(map, style, (!nested).then_some(&mut out.events))
 }
 
-fn visit<'a>(value: &'a Value, style: Style, depth: usize, out: &mut Line, left: &mut usize, work: &mut Vec<Work<'a>>) {
+fn visit<'a>(value: &'a Value, style: Style, depth: usize, out: &mut Out, left: &mut usize, work: &mut Vec<Work<'a>>) {
     if depth > MAX_DEPTH || *left == 0 {
         return;
     }
@@ -108,7 +150,7 @@ fn visit<'a>(value: &'a Value, style: Style, depth: usize, out: &mut Line, left:
         Value::Array(items) => {
             let Some((first, rest)) = items.split_first() else { return };
             let inherited = match first {
-                Value::Object(map) => styled(map, style),
+                Value::Object(map) => style_in(map, style, out),
                 _ => style,
             };
             next.push(Work::Value(first, style, depth + 1));
@@ -121,7 +163,7 @@ fn visit<'a>(value: &'a Value, style: Style, depth: usize, out: &mut Line, left:
                 work.push(Work::Value(inner, style, depth + 1));
                 return;
             }
-            let style = styled(map, style);
+            let style = style_in(map, style, out);
             if let Some(text) = map.get("text") {
                 next.push(Work::Value(text, style, depth + 1));
             } else if let Some(Value::String(key)) = map.get("translate") {
@@ -173,7 +215,21 @@ fn format_into<'a>(format: &'a str, args: &'a [Value], style: Style, depth: usiz
     next.push(Work::Text(rest, style));
 }
 
-fn styled(map: &Map<String, Value>, mut style: Style) -> Style {
+fn styled(map: &Map<String, Value>, mut style: Style, events: Option<&mut Vec<Event>>) -> Style {
+    if let Some(events) = events {
+        let has = |a: &str, b: &str| map.contains_key(a) || map.contains_key(b);
+        let (click, hover) = (has("click_event", "clickEvent"), has("hover_event", "hoverEvent"));
+        if click || hover {
+            let mut event = style.event.and_then(|i| events.get(i).cloned()).unwrap_or_default();
+            if click {
+                event.act = click_of(map);
+            }
+            if hover {
+                event.tip = hover_of(map);
+            }
+            style.event = intern(events, event);
+        }
+    }
     if let Some(color) = map.get("color").and_then(Value::as_str).and_then(color) {
         style.color = Some(color);
     }
@@ -185,6 +241,65 @@ fn styled(map: &Map<String, Value>, mut style: Style) -> Style {
         }
     }
     style
+}
+
+fn intern(events: &mut Vec<Event>, event: Event) -> Option<usize> {
+    if event.act.is_none() && event.tip.is_empty() {
+        return None;
+    }
+    if let Some(at) = events.iter().position(|e| *e == event) {
+        return Some(at);
+    }
+    (events.len() < MAX_EVENTS).then(|| {
+        events.push(event);
+        events.len() - 1
+    })
+}
+
+fn click_of(map: &Map<String, Value>) -> Option<Action> {
+    if let Some(Value::Object(c)) = map.get("click_event") {
+        let text = |key: &str| c.get(key).and_then(Value::as_str);
+        return match c.get("action")?.as_str()? {
+            "run_command" => chat_text::sendable(&format!("/{}", text("command")?.trim_start_matches('/'))).map(Action::RunCommand),
+            "suggest_command" => chat_text::sendable(text("command")?).map(Action::SuggestCommand),
+            "open_url" => chat_text::safe_url(text("url")?).map(Action::OpenUrl),
+            "copy_to_clipboard" => chat_text::copyable(text("value")?).map(Action::Copy),
+            _ => None,
+        };
+    }
+    let Value::Object(c) = map.get("clickEvent")? else { return None };
+    let value = c.get("value")?.as_str()?;
+    match c.get("action")?.as_str()? {
+        "run_command" => chat_text::sendable(value).map(Action::RunCommand),
+        "suggest_command" => chat_text::sendable(value).map(Action::SuggestCommand),
+        "open_url" => chat_text::safe_url(value).map(Action::OpenUrl),
+        "copy_to_clipboard" => chat_text::copyable(value).map(Action::Copy),
+        _ => None,
+    }
+}
+
+fn hover_of(map: &Map<String, Value>) -> Vec<Run> {
+    let shown = || {
+        let Value::Object(h) = map.get("hover_event").or_else(|| map.get("hoverEvent"))? else { return None };
+        if h.get("action")?.as_str()? != "show_text" {
+            return None;
+        }
+        h.get("value").or_else(|| h.get("contents"))
+    };
+    let Some(inner) = shown() else { return Vec::new() };
+    let mut runs = read(inner, true).runs;
+    runs.truncate(MAX_TIP_RUNS);
+    let mut left = MAX_TIP_CHARS;
+    runs.retain_mut(|r| {
+        if left == 0 {
+            return false;
+        }
+        let keep = r.text.floor_char_boundary(left.min(r.text.len()));
+        r.text.truncate(keep);
+        left -= keep;
+        !r.text.is_empty()
+    });
+    runs
 }
 
 fn color(name: &str) -> Option<u32> {
@@ -219,6 +334,43 @@ mod tests {
     use super::*;
 
     #[test]
+    fn click_events_become_actions_on_their_runs() {
+        let l = line(&json!({"text": "", "extra": [
+            "plain ",
+            {"text": "go", "click_event": {"action": "run_command", "command": "spawn"}},
+            {"text": "tell", "click_event": {"action": "suggest_command", "command": "/msg Bob "}},
+            {"text": "web", "click_event": {"action": "open_url", "url": "https://example.com"}},
+            {"text": "cp", "click_event": {"action": "copy_to_clipboard", "value": "code"}},
+        ]}));
+        let acts: Vec<_> = l.runs.iter().map(|r| r.act.clone()).collect();
+        assert_eq!(acts, [None, Some(Action::RunCommand("/spawn".into())), Some(Action::SuggestCommand("/msg Bob ".into())), Some(Action::OpenUrl("https://example.com".into())), Some(Action::Copy("code".into()))]);
+        assert_eq!(l.text, "plain gotellwebcp");
+    }
+
+    #[test]
+    fn legacy_events_and_inheritance_work_and_unsafe_ones_are_dropped() {
+        let l = line(&json!({"text": "a", "clickEvent": {"action": "run_command", "value": "/home"}, "hoverEvent": {"action": "show_text", "contents": {"text": "Tip", "color": "red"}}, "extra": [{"text": "b"}, {"text": "c", "click_event": {"action": "open_url", "url": "javascript:x"}}]}));
+        assert_eq!(l.runs.len(), 2, "a and b share one event, c lost its click only");
+        assert_eq!(l.runs[0].text, "ab");
+        assert_eq!(l.runs[0].act, Some(Action::RunCommand("/home".into())));
+        assert_eq!(l.runs[0].tip[0].text, "Tip");
+        assert_eq!(l.runs[0].tip[0].color, Some(0xFF5555));
+        assert_eq!(l.runs[1].act, None);
+        assert_eq!(l.runs[1].tip[0].text, "Tip");
+    }
+
+    #[test]
+    fn hover_text_is_bounded_and_has_no_events_of_its_own() {
+        let nested = json!({"text": "x", "hover_event": {"action": "show_text", "value": {"text": "y".repeat(5000), "click_event": {"action": "run_command", "command": "evil"}, "hover_event": {"action": "show_text", "value": "z"}}}});
+        let l = line(&nested);
+        let tip = &l.runs[0].tip;
+        assert!(tip.iter().map(|r| r.text.len()).sum::<usize>() <= MAX_TIP_CHARS);
+        assert!(tip.iter().all(|r| r.act.is_none() && r.tip.is_empty()));
+        let many = line(&json!({"text": "", "extra": (0..200).map(|i| json!({"text": "t", "click_event": {"action": "copy_to_clipboard", "value": i.to_string()}})).collect::<Vec<_>>()}));
+        assert!(many.runs.iter().filter(|r| r.act.is_some()).count() <= MAX_EVENTS);
+    }
+
+    #[test]
     fn the_text_table_is_sorted_for_lookup() {
         assert!(TEXTS.windows(2).all(|w| w[0].0 < w[1].0));
         assert_eq!(english("chat.type.text"), Some("<%s> %s"));
@@ -246,7 +398,7 @@ mod tests {
         let args = [json!("a"), json!("b")];
         let mut next = Vec::new();
         format_into("%2$s then %1$s, 100%%", &args, Style::default(), 0, &mut next);
-        let mut out = Line::default();
+        let mut out = Out::default();
         let mut work: Vec<Work> = next.into_iter().rev().collect();
         while let Some(item) = work.pop() {
             match item {

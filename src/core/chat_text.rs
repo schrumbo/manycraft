@@ -4,6 +4,41 @@ use serde::{Deserialize, Serialize};
 
 const PALETTE: [u32; 16] = [0x000000, 0x0000AA, 0x00AA00, 0x00AAAA, 0xAA0000, 0xAA00AA, 0xFFAA00, 0xAAAAAA, 0x555555, 0x5555FF, 0x55FF55, 0x55FFFF, 0xFF5555, 0xFF55FF, 0xFFFF55, 0xFFFFFF];
 const MAX_RUNS: usize = 200;
+/// The longest line the game lets a player send; a command or a suggestion past it is not offered.
+pub const SENDABLE_MAX: usize = 256;
+const COPY_MAX: usize = 4096;
+const URL_MAX: usize = 2048;
+
+/// What a click on a run of chat text does, as the server asked for it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "k", content = "v", rename_all = "snake_case")]
+pub enum Action {
+    /// Sends this line, a command with its slash, as the user's.
+    RunCommand(String),
+    /// Puts this text in the message field for the user to edit.
+    SuggestCommand(String),
+    /// Opens this web address, after the user confirmed.
+    OpenUrl(String),
+    /// Copies this text.
+    Copy(String),
+}
+
+/// `text` when it is fit to send or suggest: something besides blanks, at most `SENDABLE_MAX` characters, no control characters.
+pub fn sendable(text: &str) -> Option<String> {
+    (!text.trim().is_empty() && text.chars().count() <= SENDABLE_MAX && !text.chars().any(char::is_control)).then(|| text.to_owned())
+}
+
+/// `url` when it is a plain http or https address.
+pub fn safe_url(url: &str) -> Option<String> {
+    let url = url.trim();
+    let web = url.strip_prefix("https://").or_else(|| url.strip_prefix("http://"))?;
+    (!web.is_empty() && url.len() <= URL_MAX && !url.chars().any(|c| c.is_control() || c.is_whitespace())).then(|| url.to_owned())
+}
+
+/// `text` when it is short enough to put on the clipboard.
+pub fn copyable(text: &str) -> Option<String> {
+    (!text.is_empty() && text.len() <= COPY_MAX).then(|| text.to_owned())
+}
 
 /// One stretch of chat text in one style.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -21,6 +56,12 @@ pub struct Run {
     pub underline: bool,
     #[serde(rename = "s", default, skip_serializing_if = "is_false")]
     pub strike: bool,
+    /// What a click on the run does.
+    #[serde(rename = "a", default, skip_serializing_if = "Option::is_none")]
+    pub act: Option<Action>,
+    /// The lines shown while the pointer rests on the run.
+    #[serde(rename = "h", default, skip_serializing_if = "Vec::is_empty")]
+    pub tip: Vec<Run>,
 }
 
 fn is_false(b: &bool) -> bool {
@@ -29,7 +70,7 @@ fn is_false(b: &bool) -> bool {
 
 impl Run {
     fn same_style(&self, other: &Run) -> bool {
-        (self.color, self.bold, self.italic, self.underline, self.strike) == (other.color, other.bold, other.italic, other.underline, other.strike)
+        (self.color, self.bold, self.italic, self.underline, self.strike) == (other.color, other.bold, other.italic, other.underline, other.strike) && self.act == other.act && self.tip == other.tip
     }
 
     fn styled_like(&self) -> Run {
@@ -201,6 +242,31 @@ mod tests {
         let out = styled(&runs, "");
         assert_eq!(out.len(), MAX_RUNS + 1);
         assert_eq!(plain(&out).len(), MAX_RUNS + 50);
+    }
+
+    #[test]
+    fn neighbours_with_different_clicks_stay_apart() {
+        let go = Some(Action::RunCommand("/spawn".into()));
+        let runs = vec![Run { text: "a".into(), act: go.clone(), ..Run::default() }, Run { text: "b".into(), act: go.clone(), ..Run::default() }, Run { text: "c".into(), ..Run::default() }];
+        let out = styled(&runs, "");
+        assert_eq!(out.len(), 2);
+        assert_eq!(out[0], Run { text: "ab".into(), act: go, ..Run::default() });
+    }
+
+    #[test]
+    fn only_fit_commands_urls_and_copies_pass() {
+        assert_eq!(sendable("/home"), Some("/home".into()));
+        assert_eq!(sendable("/msg Bob "), Some("/msg Bob ".into()));
+        assert_eq!(sendable("   "), None);
+        assert_eq!(sendable("/a\nb"), None);
+        assert_eq!(sendable(&"x".repeat(SENDABLE_MAX + 1)), None);
+        assert_eq!(safe_url("https://example.com/a?b=1"), Some("https://example.com/a?b=1".into()));
+        assert_eq!(safe_url("javascript:alert(1)"), None);
+        assert_eq!(safe_url("file:///c:/x"), None);
+        assert_eq!(safe_url("https://a b"), None);
+        assert_eq!(safe_url("https://"), None);
+        assert_eq!(copyable(""), None);
+        assert_eq!(copyable("code"), Some("code".into()));
     }
 
     #[test]
