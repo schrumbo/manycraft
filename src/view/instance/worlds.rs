@@ -1279,7 +1279,7 @@ impl Component for Worlds {
             let side = column(wide)
                 .child(server_bar(&t, scan.servers.len()))
                 .child(rect().width(Size::fill()).height(Size::flex(1.)).padding((0., space::S)).child(list(&t, &page, server_at, server_scroll, server_view, servers::ROW, entries)));
-            let both = rect().width(Size::fill()).height(Size::flex(1.)).content(Content::flex()).spacing(space::S).on_sized(move |e: Event<SizedEventData>| width.set_if_modified(Bounds::of(&e).w / crate::view::kit::scale()));
+            let both = rect().width(Size::fill()).height(Size::flex(1.)).content(Content::flex()).spacing(space::S).on_sized(move |e: Event<SizedEventData>| width.set_if_modified(Bounds::of(&e).w));
             (if wide { both.horizontal() } else { both }).child(col).child(side).into_element()
         } else {
             col.into_element()
