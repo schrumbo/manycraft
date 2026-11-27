@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 use std::io::{Read, Seek};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -13,6 +13,7 @@ use serde_json::Value;
 use super::figure::{Models, Sheet};
 use super::font::Font;
 use super::skins::Skins;
+use super::super::serverpack::Cached;
 use super::model::Source;
 
 const IDLE: Duration = Duration::from_secs(60);
@@ -153,14 +154,34 @@ fn texture(bytes: &[u8], square: bool) -> Option<Texture> {
 impl Assets {
     /// Reads what pictures need from a client jar.
     pub fn from_jar(reader: impl Read + Seek) -> Result<Self> {
-        let mut zip = zip::ZipArchive::new(reader).context("not a jar")?;
+        Self::from_layers(reader, &[])
+    }
+
+    /// Reads a client jar and layers the resource packs at `packs` over it, later packs over earlier ones. A pack that cannot be read is skipped.
+    pub fn from_layers(reader: impl Read + Seek, packs: &[PathBuf]) -> Result<Self> {
         let mut assets = Assets { blockstates: HashMap::new(), models: HashMap::new(), textures: Vec::new(), names: HashMap::new(), grass: None, foliage: None, dry_foliage: None, sun: None, end_sky: None, moon: Default::default(), vignette: None, figures: Models::load()?, pngs: HashMap::new(), sheets: Mutex::default(), data: HashMap::new(), skins: Skins::cached(), font: None };
         let mut fonts: HashMap<String, Vec<u8>> = HashMap::new();
+        assets.absorb(zip::ZipArchive::new(reader).context("not a jar")?, &mut fonts, false)?;
+        for path in packs {
+            let read = std::fs::File::open(path).map_err(anyhow::Error::from).and_then(|f| zip::ZipArchive::new(std::io::BufReader::new(f)).map_err(anyhow::Error::from));
+            if let Err(e) = read.and_then(|zip| assets.absorb(zip, &mut fonts, true)) {
+                eprintln!("server pack not used: {e:#}");
+            }
+        }
+        anyhow::ensure!(!assets.blockstates.is_empty() && !assets.textures.is_empty(), "the jar has no block art");
+        assets.font = Font::load(|p| fonts.get(p).cloned());
+        Ok(assets)
+    }
+
+    fn absorb<R: Read + Seek>(&mut self, mut zip: zip::ZipArchive<R>, fonts: &mut HashMap<String, Vec<u8>>, pack: bool) -> Result<()> {
+        let assets = self;
         let mut bytes = Vec::new();
         for i in 0..zip.len() {
             let mut entry = zip.by_index(i)?;
             let Some(name) = entry.name().ok().map(|n| n.to_string()) else { continue };
-            if let Some(key) = name.strip_prefix("data/minecraft/").and_then(|p| p.strip_suffix(".json")).filter(|p| p.split('/').next().is_some_and(|dir| dir.ends_with("_variant"))) {
+            if !pack
+                && let Some(key) = name.strip_prefix("data/minecraft/").and_then(|p| p.strip_suffix(".json")).filter(|p| p.split('/').next().is_some_and(|dir| dir.ends_with("_variant")))
+            {
                 if entry.size() <= MAX_ENTRY {
                     bytes.clear();
                     entry.read_to_end(&mut bytes)?;
@@ -170,60 +191,70 @@ impl Assets {
                 }
                 continue;
             }
-            let Some(path) = name.strip_prefix("assets/minecraft/").map(str::to_string) else { continue };
+            let Some((ns, path)) = name.strip_prefix("assets/").and_then(|p| p.split_once('/')) else { continue };
+            let vanilla = ns == "minecraft";
+            if (!pack && !vanilla) || ns.is_empty() {
+                continue;
+            }
+            let path = path.to_string();
+            let q = |n: &str| if vanilla { n.to_string() } else { format!("{ns}:{n}") };
             if path.ends_with(".png.mcmeta") && path.starts_with("textures/entity/") {
                 bytes.clear();
                 entry.read_to_end(&mut bytes)?;
                 if let Ok(v) = serde_json::from_slice(&bytes) {
-                    assets.data.insert(path.trim_end_matches(".png.mcmeta").trim_start_matches("textures/").to_string() + ".mcmeta", v);
+                    assets.data.insert(q(&(path.trim_end_matches(".png.mcmeta").trim_start_matches("textures/").to_string() + ".mcmeta")), v);
                 }
                 continue;
             }
-            let sheet = (path.starts_with("textures/entity/") || path.starts_with("textures/item/") || path.starts_with("textures/trims/") || path == "textures/misc/shadow.png" || path.starts_with("textures/map/")) && path.ends_with(".png");
+            let png = path.ends_with(".png");
+            let extra = pack && png && path.starts_with("textures/") && !["block/", "colormap/", "environment/", "font/", "gui/", "particle/"].iter().any(|d| path.starts_with(&format!("textures/{d}"))) && path != "textures/misc/vignette.png";
+            let sheet = ((path.starts_with("textures/entity/") || path.starts_with("textures/item/") || path.starts_with("textures/trims/") || path == "textures/misc/shadow.png" || path.starts_with("textures/map/")) && png) || extra;
             let font = path.starts_with("font/") || path.starts_with("textures/font/");
-            let wanted = sheet || font || path.starts_with("blockstates/") || path.starts_with("models/block/") || path.starts_with("models/item/") || path.starts_with("items/") || path.starts_with("equipment/") || path.starts_with("textures/block/") || path.starts_with("textures/colormap/") || path.starts_with("textures/environment/") || path == "textures/misc/vignette.png";
+            let wanted = sheet || font || path.starts_with("blockstates/") || path.starts_with("models/block/") || path.starts_with("models/item/") || path.starts_with("items/") || path.starts_with("equipment/") || path.starts_with("textures/block/") || path.starts_with("textures/colormap/") || path.starts_with("textures/environment/") || path == "textures/misc/vignette.png" || (pack && path.starts_with("models/"));
             if !wanted || entry.size() > MAX_ENTRY {
                 continue;
             }
             bytes.clear();
             entry.read_to_end(&mut bytes)?;
             if font {
-                fonts.insert(path, bytes.clone());
+                if !pack {
+                    fonts.insert(path, bytes.clone());
+                }
                 continue;
             }
             if sheet {
                 let key = path.strip_prefix("textures/").and_then(|p| p.strip_suffix(".png")).unwrap_or(&path);
-                assets.pngs.insert(key.to_string(), bytes.clone());
+                assets.pngs.insert(q(key), bytes.clone());
                 continue;
             }
             if let Some(key) = path.strip_prefix("items/").or_else(|| path.strip_prefix("equipment/").map(|_| path.as_str())).and_then(|p| p.strip_suffix(".json")) {
                 if let Ok(v) = serde_json::from_slice(&bytes) {
-                    assets.data.insert(key.to_string(), v);
+                    assets.data.insert(q(key), v);
                 }
             } else if let Some(name) = path.strip_prefix("blockstates/").and_then(|p| p.strip_suffix(".json")) {
                 if let Ok(v) = serde_json::from_slice(&bytes) {
-                    assets.blockstates.insert(name.to_string(), v);
+                    assets.blockstates.insert(q(name), v);
                 }
             } else if let Some(name) = path.strip_prefix("models/").and_then(|p| p.strip_suffix(".json")) {
                 if let Ok(v) = serde_json::from_slice(&bytes) {
-                    assets.models.insert(name.to_string(), v);
+                    assets.models.insert(q(name), v);
                 }
             } else if let Some(name) = path.strip_prefix("textures/").and_then(|p| p.strip_suffix(".png")) {
                 match name {
-                    "colormap/grass" => assets.grass = texture(&bytes, false),
-                    "colormap/foliage" => assets.foliage = texture(&bytes, false),
-                    "colormap/dry_foliage" => assets.dry_foliage = texture(&bytes, false),
-                    "environment/celestial/sun" => assets.sun = texture(&bytes, true),
-                    "environment/end_sky" => assets.end_sky = texture(&bytes, true),
-                    "misc/vignette" => assets.vignette = texture(&bytes, true),
-                    _ if name.starts_with("environment/celestial/moon/") => {
+                    "colormap/grass" if vanilla => assets.grass = texture(&bytes, false),
+                    "colormap/foliage" if vanilla => assets.foliage = texture(&bytes, false),
+                    "colormap/dry_foliage" if vanilla => assets.dry_foliage = texture(&bytes, false),
+                    "environment/celestial/sun" if vanilla => assets.sun = texture(&bytes, true),
+                    "environment/end_sky" if vanilla => assets.end_sky = texture(&bytes, true),
+                    "misc/vignette" if vanilla => assets.vignette = texture(&bytes, true),
+                    _ if vanilla && name.starts_with("environment/celestial/moon/") => {
                         if let Some(phase) = MOON.iter().position(|p| name.ends_with(p)) {
                             assets.moon[phase] = texture(&bytes, true);
                         }
                     }
                     _ if name.starts_with("block/") => {
                         if let Some(t) = texture(&bytes, true) {
-                            assets.names.insert(name.to_string(), assets.textures.len() as u32);
+                            assets.names.insert(q(name), assets.textures.len() as u32);
                             assets.textures.push(t);
                         }
                     }
@@ -231,9 +262,7 @@ impl Assets {
                 }
             }
         }
-        anyhow::ensure!(!assets.blockstates.is_empty() && !assets.textures.is_empty(), "the jar has no block art");
-        assets.font = Font::load(|p| fonts.get(p).cloned());
-        Ok(assets)
+        Ok(())
     }
 
     /// Reads a client jar file.
@@ -343,4 +372,130 @@ pub fn shared() -> Result<Arc<Assets>> {
         }
     }
     loaded
+}
+
+static LAYERED: Mutex<Vec<(Vec<String>, Arc<Assets>, Instant)>> = Mutex::new(Vec::new());
+
+fn layers() -> MutexGuard<'static, Vec<(Vec<String>, Arc<Assets>, Instant)>> {
+    LAYERED.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// The shared art with the server packs `packs` layered over it, in push order; one copy per list of packs, dropped after a minute
+/// without a picture. Plain [`shared`] art when there are none or a pack list cannot be built.
+pub fn layered(packs: &[Cached]) -> Result<Arc<Assets>> {
+    if packs.is_empty() {
+        return shared();
+    }
+    let key: Vec<String> = packs.iter().map(|p| p.hash.clone()).collect();
+    if let Some(found) = layers().iter_mut().find(|l| l.0 == key) {
+        found.2 = Instant::now();
+        return Ok(Arc::clone(&found.1));
+    }
+    let paths: Vec<PathBuf> = packs.iter().map(|p| p.path.clone()).collect();
+    let built = crate::core::install::with_client_jar(VERSION, |jar| {
+        let file = std::fs::File::open(jar).with_context(|| format!("cannot open {}", jar.display()))?;
+        Assets::from_layers(std::io::BufReader::new(file), &paths)
+    });
+    let assets = match built {
+        Ok(assets) => Arc::new(assets),
+        Err(e) => {
+            eprintln!("server packs not layered: {e:#}");
+            shared()?
+        }
+    };
+    let mut held = layers();
+    let first = held.is_empty();
+    held.push((key, Arc::clone(&assets), Instant::now()));
+    drop(held);
+    if first {
+        let swept = std::thread::Builder::new().name("render-layers".into()).spawn(|| {
+            loop {
+                std::thread::sleep(SWEEP);
+                let mut held = layers();
+                held.retain(|l| l.2.elapsed() < IDLE);
+                if held.is_empty() {
+                    return;
+                }
+            }
+        });
+        if swept.is_err() {
+            layers().clear();
+        }
+    }
+    Ok(assets)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{Cursor, Write};
+
+    fn png(color: [u8; 4]) -> Vec<u8> {
+        let mut out = Cursor::new(Vec::new());
+        image::DynamicImage::ImageRgba8(image::RgbaImage::from_pixel(2, 2, image::Rgba(color))).write_to(&mut out, image::ImageFormat::Png).unwrap();
+        out.into_inner()
+    }
+
+    fn zip(entries: &[(&str, Vec<u8>)]) -> Vec<u8> {
+        let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        for (name, bytes) in entries {
+            zip.start_file(*name, zip::write::SimpleFileOptions::default()).unwrap();
+            zip.write_all(bytes).unwrap();
+        }
+        zip.finish().unwrap().into_inner()
+    }
+
+    fn jar() -> Vec<u8> {
+        zip(&[
+            ("assets/minecraft/blockstates/stone.json", br#"{"variants":{"":{"model":"block/stone"}}}"#.to_vec()),
+            ("assets/minecraft/models/block/stone.json", br#"{"textures":{"all":"block/stone"}}"#.to_vec()),
+            ("assets/minecraft/textures/block/stone.png", png([255, 0, 0, 255])),
+            ("assets/minecraft/textures/item/stick.png", png([1, 1, 1, 255])),
+            ("assets/other/textures/item/ignored.png", png([9, 9, 9, 255])),
+        ])
+    }
+
+    fn pack(dir: &Path, name: &str, entries: &[(&str, Vec<u8>)]) -> PathBuf {
+        let path = dir.join(name);
+        std::fs::write(&path, zip(entries)).unwrap();
+        path
+    }
+
+    fn first_pixel(a: &Assets, name: &str) -> [u8; 4] {
+        a.texture(a.texture_id(name).unwrap()).levels[0][0]
+    }
+
+    #[test]
+    fn a_pack_retextures_blocks_adds_models_and_namespaces_and_later_packs_win() {
+        let dir = tempfile::tempdir().unwrap();
+        let first = pack(dir.path(), "a.zip", &[
+            ("assets/minecraft/textures/block/stone.png", png([0, 0, 255, 255])),
+            ("assets/minecraft/models/item/custom.json", br#"{"parent":"builtin/generated","textures":{"layer0":"myns:item/sword"}}"#.to_vec()),
+            ("assets/myns/textures/item/sword.png", png([5, 6, 7, 255])),
+            ("assets/myns/textures/block/glow.png", png([8, 8, 8, 255])),
+            ("assets/myns/items/sword.json", br#"{"model":{"type":"minecraft:model","model":"myns:item/sword"}}"#.to_vec()),
+        ]);
+        let second = pack(dir.path(), "b.zip", &[("assets/minecraft/textures/block/stone.png", png([0, 255, 0, 255]))]);
+        let plain = Assets::from_layers(Cursor::new(jar()), &[]).unwrap();
+        assert_eq!(first_pixel(&plain, "block/stone"), [255, 0, 0, 255]);
+        assert!(plain.sheet("other:item/ignored").is_none(), "a jar has no namespaces but its own");
+        let one = Assets::from_layers(Cursor::new(jar()), std::slice::from_ref(&first)).unwrap();
+        assert_eq!(first_pixel(&one, "block/stone"), [0, 0, 255, 255]);
+        assert_eq!(one.sheet("myns:item/sword").unwrap().texture.levels[0][0], [5, 6, 7, 255]);
+        assert!(one.texture_id("myns:block/glow").is_some());
+        assert!(one.model("item/custom").is_some());
+        assert!(one.data("myns:sword").is_some());
+        assert!(one.sheet("item/stick").is_some(), "what the pack does not touch stays the game's");
+        let both = Assets::from_layers(Cursor::new(jar()), &[first, second]).unwrap();
+        assert_eq!(first_pixel(&both, "block/stone"), [0, 255, 0, 255]);
+    }
+
+    #[test]
+    fn a_pack_that_is_not_a_zip_is_skipped() {
+        let dir = tempfile::tempdir().unwrap();
+        let bad = dir.path().join("bad.zip");
+        std::fs::write(&bad, b"not a zip").unwrap();
+        let assets = Assets::from_layers(Cursor::new(jar()), &[bad, dir.path().join("missing.zip")]).unwrap();
+        assert_eq!(first_pixel(&assets, "block/stone"), [255, 0, 0, 255]);
+    }
 }

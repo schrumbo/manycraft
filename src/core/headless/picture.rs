@@ -10,6 +10,7 @@ use std::collections::HashMap;
 use super::render::hud::{self, Hud};
 use super::render::{self, Blocks, Camera};
 use super::crowd::Seen;
+use super::serverpack::Cached;
 use super::v777::MAP_COLORS;
 use super::world::{self, Cell, Class, Dimension, Look, Section, Snapshot};
 
@@ -45,6 +46,8 @@ pub struct Request {
     pub seen: Seen,
     /// What the game shows over the world, drawn on the view from the eyes.
     pub hud: Hud,
+    /// The server packs layered over the game's art, in push order.
+    pub packs: Vec<Cached>,
     /// Where the player stands (feet).
     pub position: [f64; 3],
     /// Yaw and pitch in degrees, as the game sends them.
@@ -123,7 +126,7 @@ fn overlaid(picture: Vec<u8>, request: &Request) -> Vec<u8> {
 }
 
 fn textured(request: &Request) -> anyhow::Result<Vec<u8>> {
-    let assets = render::shared()?;
+    let assets = render::layered(&request.packs)?;
     let [x, y, z] = request.position;
     let area = Area::new(&request.world, ((x.floor() as i32) >> 4, (z.floor() as i32) >> 4), u32::from(DISTANCE) + 1);
     let (w, h) = (request.width.max(1), request.height.max(1));
@@ -520,7 +523,7 @@ mod tests {
     }
 
     fn request(world: Snapshot, rotation: [f32; 2]) -> Request {
-        Request { world, seen: Seen::default(), hud: Hud::default(), position: [8.5, 0.0, 8.5], rotation, width: 64, height: 36 }
+        Request { world, seen: Seen::default(), hud: Hud::default(), packs: Vec::new(), position: [8.5, 0.0, 8.5], rotation, width: 64, height: 36 }
     }
 
     #[test]

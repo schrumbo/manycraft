@@ -394,7 +394,7 @@ impl Shared {
         let eye = [link.position[0], link.position[1] + picture::EYE_HEIGHT, link.position[2]];
         let seen = link.crowd.seen(eye, SEEN_RANGE, link.me, link.screen.held(), link.status.left_handed(), &link.maps, |member, name, hideable| link.status.tag(member, name, hideable));
         let hud = Hud { parts: settings::active().headless_hud, ..link.status.hud(&link.screen) };
-        let request = Request { world: link.world.snapshot(x, z, PICTURE_RADIUS), seen, hud, position: link.position, rotation: link.rotation, width, height };
+        let request = Request { world: link.world.snapshot(x, z, PICTURE_RADIUS), seen, hud, packs: link.stack.lock().unwrap_or_else(PoisonError::into_inner).ready(), position: link.position, rotation: link.rotation, width, height };
         let taken = SystemTime::now().duration_since(UNIX_EPOCH).ok().and_then(|d| i64::try_from(d.as_secs()).ok()).unwrap_or(0);
         let (key, events) = (self.key.clone(), self.events.clone());
         picture::queue(request, vec![View::Eyes, View::Above], move |mut pictures| {
