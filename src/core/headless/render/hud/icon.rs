@@ -6,6 +6,7 @@ use serde_json::Value;
 
 use super::super::font::blend;
 use super::super::model::{self, Quad, Source, Variant};
+use super::super::skull;
 use super::Stack;
 use super::art::Art;
 
@@ -220,6 +221,10 @@ impl Buffer {
 
     fn quad(&mut self, art: &Art, q: &Quad, t: &Transform, front: bool, tints: &[[f32; 3]]) {
         let Some(texture) = art.texture(strip(&q.texture)) else { return };
+        self.textured(texture, q, t, front, tints);
+    }
+
+    fn textured(&mut self, texture: &RgbaImage, q: &Quad, t: &Transform, front: bool, tints: &[[f32; 3]]) {
         let to = f32::from(self.px as u16) / 16.0;
         let mut p = [[0.0f32; 3]; 4];
         for i in 0..4 {
@@ -321,6 +326,19 @@ fn paint(art: &Art, layer: &Layer, buffer: &mut Buffer) {
 fn chain_of(source: &Fallback) -> Transform {
     let models: Vec<&Value> = ["block/cube_all", "block/cube", "block/block"].iter().filter_map(|m| source.model(m)).collect();
     display(&models)
+}
+
+/// The icon of a player head wearing `skin` (a 64 × 64 skin image), `px` × `px` pixels, as the inventory draws it.
+pub fn head(art: &Art, skin: &RgbaImage, px: u32) -> RgbaImage {
+    let t = art.model("item/template_skull").map(|m| display(&[m])).unwrap_or(Transform { rotation: [30.0, 45.0, 0.0], translation: [0.0; 3], scale: [1.0; 3] });
+    let mut buffer = Buffer::new(px.max(1));
+    for (grow, u0) in [(0.0, 0.0), (0.25, 32.0)] {
+        for face in skull::faces(grow, u0) {
+            let quad = Quad { pos: face.pos.map(|p| [p[0] + 0.5, p[1] + 0.25, p[2] + 0.5]), uv: face.uv, texture: String::new(), cull: None, face: None, shade: None, tint: -1, emission: 0, ao: false };
+            buffer.textured(skin, &quad, &t, false, &[]);
+        }
+    }
+    RgbaImage::from_fn(buffer.px, buffer.px, |x, y| image::Rgba(buffer.color[(y * buffer.px + x) as usize]))
 }
 
 /// The icon of `stack`, `px` × `px` pixels, transparent where the item has no pixels.

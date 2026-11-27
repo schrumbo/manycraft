@@ -11,13 +11,15 @@ use flate2::read::ZlibDecoder;
 use flate2::write::ZlibEncoder;
 use serde_json::Value;
 
-use super::render::{Biome, Environment, Sky};
+use super::item::profile_tag;
+use super::render::{Biome, Environment, Profile, Sky};
 use super::v777::{BLOCK_LOOKS, BLOCK_STATES};
 use super::wire::{In, Out};
 
 const MAX_CHUNKS: usize = 1024;
 const MAX_BYTES: usize = 512 << 10;
 const MAX_CHANGES: usize = 2048;
+const MAX_SKULLS: usize = 2048;
 const MAX_TYPES: usize = 256;
 const MAX_BIOMES: usize = 4096;
 const MAX_RELIT: usize = 64 << 10;
@@ -106,6 +108,7 @@ pub struct World {
     relit: HashMap<(i32, i32), Relit>,
     clocks: Vec<String>,
     sky: Sky,
+    skulls: HashMap<[i32; 3], Profile>,
 }
 
 /// Light a `light_update` sent for some sections of a kept chunk after the chunk itself, by section counted from one
@@ -146,6 +149,8 @@ pub struct Snapshot {
     pub biomes: Arc<[Biome]>,
     pub relit: Vec<((i32, i32), Relit)>,
     pub sky: Sky,
+    /// The profiles of the skull block entities, by block position; only where a skull block stands do they show.
+    pub skulls: Vec<([i32; 3], Profile)>,
 }
 
 impl World {
@@ -238,6 +243,7 @@ impl World {
         self.kept = 0;
         self.changes = HashMap::new();
         self.relit = HashMap::new();
+        self.skulls = HashMap::new();
         (self.sky.rain, self.sky.thunder) = (0.0, 0.0);
     }
 
@@ -251,9 +257,9 @@ impl World {
             r.take(longs.checked_mul(8).context("heightmap too long")?)?;
         }
         let data = r.bytes()?;
-        let light = match block_entities(r) {
-            Ok(()) => r.take(r.left()).unwrap_or_default(),
-            Err(_) => &[],
+        let (skulls, light) = match block_entities(r) {
+            Ok(skulls) => (skulls, r.take(r.left()).unwrap_or_default()),
+            Err(_) => (Vec::new(), &[][..]),
         };
         let light = if light.len() <= most_light(self.dimension.sections()) { light } else { &[] };
         let packed = pack(data, light)?;
@@ -263,6 +269,11 @@ impl World {
         }
         self.changes.retain(|p, _| (p[0] >> 4, p[2] >> 4) != at);
         self.relit.remove(&at);
+        self.skulls.retain(|p, _| (p[0] >> 4, p[2] >> 4) != at);
+        for (local, y, profile) in skulls {
+            let spot = [(at.0 << 4) + i32::from(local >> 4 & 15), i32::from(y), (at.1 << 4) + i32::from(local & 15)];
+            self.keep_skull(spot, Some(profile));
+        }
         while self.kept > MAX_BYTES || self.chunks.len() > MAX_CHUNKS {
             let far = |c: &(i32, i32)| c.0.abs_diff(near.0).max(c.1.abs_diff(near.1));
             let Some(&gone) = self.chunks.keys().max_by_key(|c| far(c)) else { break };
@@ -277,6 +288,7 @@ impl World {
         }
         self.changes.retain(|p, _| (p[0] >> 4, p[2] >> 4) != at);
         self.relit.remove(&at);
+        self.skulls.retain(|p, _| (p[0] >> 4, p[2] >> 4) != at);
     }
 
     /// Applies a `light_update` packet to its kept chunk: the sections it names get the light sent, the rest keep theirs.
@@ -328,6 +340,30 @@ impl World {
         Ok(())
     }
 
+    /// Applies a `block_entity_data` packet: remembers the profile of a skull, forgets the one a block lost.
+    pub fn block_entity(&mut self, r: &mut In) -> Result<()> {
+        let packed = r.i64()?;
+        let at = [(packed >> 38) as i32, (packed << 52 >> 52) as i32, (packed << 26 >> 38) as i32];
+        r.varint()?;
+        let tag = r.nbt()?;
+        if self.chunks.contains_key(&(at[0] >> 4, at[2] >> 4)) {
+            self.keep_skull(at, tag.get("profile").and_then(profile_tag));
+        }
+        Ok(())
+    }
+
+    fn keep_skull(&mut self, at: [i32; 3], profile: Option<Profile>) {
+        match profile {
+            Some(profile) if self.skulls.len() < MAX_SKULLS || self.skulls.contains_key(&at) => {
+                self.skulls.insert(at, profile);
+            }
+            Some(_) => {}
+            None => {
+                self.skulls.remove(&at);
+            }
+        }
+    }
+
     /// Applies a `section_blocks_update` packet.
     pub fn section(&mut self, r: &mut In) -> Result<()> {
         let packed = r.i64()?;
@@ -365,6 +401,7 @@ impl World {
             biomes: Arc::clone(&self.biomes),
             relit: self.relit.iter().filter(|(at, _)| near(at)).map(|(at, l)| (*at, l.clone())).collect(),
             sky: self.sky,
+            skulls: self.skulls.iter().filter(|(p, _)| near(&(p[0] >> 4, p[2] >> 4))).map(|(p, h)| (*p, h.clone())).collect(),
         }
     }
 
@@ -393,14 +430,17 @@ fn most_light(count: usize) -> usize {
 /// The looks of one 16³ section, `y * 256 + z * 16 + x`.
 pub type Section = Box<[Look; BLOCKS]>;
 
-fn block_entities(r: &mut In) -> Result<()> {
+/// Reads the block entities of a chunk packet; of those with a `profile` it keeps the packed in-chunk x and z, y and the profile.
+fn block_entities(r: &mut In) -> Result<Vec<(u8, i16, Profile)>> {
+    let mut skulls = Vec::new();
     for _ in 0..r.list()? {
-        r.u8()?;
-        r.i16()?;
+        let (at, y) = (r.u8()?, r.i16()?);
         r.varint()?;
-        r.nbt()?;
+        if let Some(profile) = r.nbt()?.get("profile").and_then(profile_tag) {
+            skulls.push((at, y, profile));
+        }
     }
-    Ok(())
+    Ok(skulls)
 }
 
 /// The looks of the sections of one chunk's deflated block data, bottom up; `None` for a section of air only.

@@ -55,6 +55,24 @@ pub struct Skin {
     pub parts: u8,
 }
 
+/// Who a player head shows: a skin address on the texture server, or a name or id the session server resolves.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub struct Profile {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<Uuid>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+}
+
+impl Profile {
+    /// The id the game derives the default skin from: the profile's own, else the offline id of its name.
+    pub fn default_id(&self) -> Uuid {
+        self.id.or_else(|| self.name.as_deref().map(crate::core::account::offline_uuid)).unwrap_or_default()
+    }
+}
+
 /// An item stack as a picture shows it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Item {
@@ -67,8 +85,8 @@ pub struct Item {
     pub dye: Option<u32>,
     /// An armor trim: pattern and material names.
     pub trim: Option<(String, String)>,
-    /// The skin of a player head.
-    pub profile: Option<Skin>,
+    /// Whose head a player head shows.
+    pub profile: Option<Profile>,
     /// The id of a filled map's picture.
     pub map: Option<i32>,
 }
@@ -158,6 +176,8 @@ pub enum Data {
     /// `poses`: head, body, left arm, right arm, left leg, right leg; degrees `[x, y, z]`.
     ArmorStand { small: bool, arms: bool, no_plate: bool, marker: bool, poses: [[f32; 3]; 6] },
     Display { common: Display, kind: DisplayKind },
+    /// A player head block, standing on the entity's position.
+    Skull { profile: Profile },
     /// `color`: the dye colour id (0 white … 15 black).
     Sheep { color: u8, sheared: bool },
     /// `kind` and `profession` are registry names without namespace (`plains`, `farmer`).

@@ -672,6 +672,28 @@ fn shadow<W: Blocks>(painter: &mut Painter, scene: &Scene<'_, W>, lightmap: &Lig
     }
 }
 
+/// Draws a player head block.
+fn skull(painter: &mut Painter, assets: &Assets, e: &Entity, light: [f32; 3]) {
+    let Data::Skull { profile } = &e.data else { return };
+    let Some(model) = Model::head(assets, Some(profile)) else { return };
+    let rel = [0, 1, 2].map(|k| (e.pos[k] - painter.view.eye[k]) as f32);
+    let at = Affine::at(rel).translate([0.0, 0.25, 0.0]).rotate_y(-e.yaw.to_radians());
+    model.draw(painter, assets, &at, Context::None, light);
+}
+
+/// Draws a player head worn on the head.
+fn crown(painter: &mut Painter, assets: &Assets, e: &Entity, part: &Part, rig: Rig, at: &Affine, light: [f32; 3]) {
+    let Some(item) = e.equipment[slot::HEAD].as_ref().filter(|i| plain(i.id) == "player_head") else { return };
+    let Some(model) = Model::head(assets, item.profile.as_ref()) else { return };
+    let Some(head) = locate(part, "head", at, &mut |name, p| {
+        pose(rig, e, name, p);
+    }) else {
+        return;
+    };
+    let at = head.translate([0.0, -0.25, 0.0]).scale([1.1875, -1.1875, -1.1875]);
+    model.draw(painter, assets, &at, Context::None, light);
+}
+
 /// Draws an item lying on the ground.
 fn dropped(painter: &mut Painter, assets: &Assets, e: &Entity, light: [f32; 3]) -> bool {
     let Data::Item { item } = &e.data else { return false };
@@ -771,6 +793,10 @@ pub fn draw<'e, W: Blocks>(entities: &'e impl Entities, scene: &Scene<'_, W>, as
                 frame(&mut painter, assets, entities, lightmap, e, lit, invisible);
                 continue;
             }
+            "skull" => {
+                skull(&mut painter, assets, e, lit);
+                continue;
+            }
             "block_display" | "item_display" | "text_display" => {
                 labels.extend(display(&mut painter, assets, e, lightmap, lit));
                 if let (Some(sheet), Data::Display { common, .. }) = (&shadow_sheet, &e.data) {
@@ -801,6 +827,7 @@ pub fn draw<'e, W: Blocks>(entities: &'e impl Entities, scene: &Scene<'_, W>, as
             armor(&mut painter, assets, e, kind, figure.slim, figure.rig, &at, lit);
             if let Some(coat) = figure.coats.first() {
                 held(&mut painter, assets, e, coat.part, figure.slim, figure.rig, &at, lit);
+                crown(&mut painter, assets, e, coat.part, figure.rig, &at, lit);
             }
         }
     }

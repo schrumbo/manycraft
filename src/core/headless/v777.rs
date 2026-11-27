@@ -82,6 +82,7 @@ pub mod play {
         pub const LEVEL_CHUNK_WITH_LIGHT: i32 = 46;
         pub const FORGET_LEVEL_CHUNK: i32 = 38;
         pub const BLOCK_UPDATE: i32 = 8;
+        pub const BLOCK_ENTITY_DATA: i32 = 6;
         pub const SECTION_BLOCKS_UPDATE: i32 = 86;
         pub const LIGHT_UPDATE: i32 = 49;
         pub const ADD_ENTITY: i32 = 1;

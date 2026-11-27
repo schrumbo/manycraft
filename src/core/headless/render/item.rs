@@ -7,9 +7,10 @@ use std::sync::Arc;
 use serde_json::Value;
 
 use super::assets::{Assets, Texture, Transparency};
-use super::entity::Item;
+use super::entity::{Item, Profile, Skin};
 use super::figure::{Affine, Paint, Painter, Sheet};
 use super::model::{self, Variant};
+use super::skull;
 
 const MAX_PARENTS: usize = 16;
 const MAX_DEPTH: usize = 8;
@@ -132,9 +133,30 @@ fn pick<'a>(def: &'a Value, depth: usize) -> Option<(&'a str, Option<&'a Vec<Val
 }
 
 impl Model {
+    /// A player head: the head cube and its hat layer drawn from the skin of `profile`, or from the default skin the game
+    /// gives it while that has not arrived. It stands centred on item space.
+    pub fn head(assets: &Assets, profile: Option<&Profile>) -> Option<Self> {
+        let sheet = profile.and_then(|p| assets.skins.head(p)).or_else(|| {
+            let uuid = profile.map_or_else(Default::default, Profile::default_id);
+            assets.sheet(&super::actor::default_skin(&Skin { uuid, ..Skin::default() }).0)
+        })?;
+        let display = model::Source::model(assets, "item/template_skull").and_then(|m| m.get("display")).cloned();
+        let mut out = Model { quads: Vec::new(), sheets: vec![sheet], display, block: true };
+        for (grow, u0) in [(0.0, 0.0), (0.25, 32.0)] {
+            for face in skull::faces(grow, u0) {
+                let pos = face.pos.map(|p| [p[0] + 0.5, p[1] + 0.25, p[2] + 0.5]);
+                out.quads.push(Quad { pos, uv: face.uv, tex: Tex::Sheet(0), tint: [1.0; 3], mode: Transparency::Cutout, shade: None });
+            }
+        }
+        Some(out)
+    }
+
     /// The model `item` shows, or `None` for an item the jar does not know.
     pub fn of(assets: &Assets, item: &Item) -> Option<Self> {
         let name = strip(item.id);
+        if name == "player_head" {
+            return Self::head(assets, item.profile.as_ref());
+        }
         let def = assets.data(name)?.get("model")?;
         let (path, tints) = pick(def, 0)?;
         let path = strip(path).to_string();

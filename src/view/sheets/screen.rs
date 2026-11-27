@@ -13,7 +13,7 @@ use freya::prelude::*;
 use crate::app::event::Event as AppEvent;
 use crate::app::model::{Game, Model, Need};
 use crate::core::chat_text::{self, Run};
-use crate::core::headless::{MAP_SIDE, item_icon, map_rgba};
+use crate::core::headless::{MAP_SIDE, Profile, item_icon, map_rgba};
 use crate::core::i18n::{tr, trf};
 use crate::core::ipc::{Click, Menu, Slot, Titles};
 use crate::view::drive::use_spot;
@@ -43,7 +43,7 @@ const ICON_PX: u32 = 64;
 const ICONS_KEPT: usize = 600;
 const COUNT_INK: u32 = 0xAAAAAA;
 
-type IconKey = (String, Option<u32>, bool);
+type IconKey = (String, Option<u32>, bool, Option<Profile>);
 type Pixels = (u32, u32, Vec<u8>);
 type Reply = async_channel::Sender<Option<Option<Pixels>>>;
 
@@ -81,7 +81,7 @@ fn painter() -> &'static async_channel::Sender<(IconKey, Reply)> {
                     let _ = reply.send_blocking(Some(done.clone()));
                     continue;
                 }
-                match item_icon(&key.0, key.1, key.2, ICON_PX) {
+                match item_icon(&key.0, key.1, key.2, key.3.as_ref(), ICON_PX) {
                     Ok(drawn) => {
                         let pixels = drawn.map(|i| (i.width(), i.height(), i.into_raw()));
                         if made.len() >= ICONS_KEPT {
@@ -319,7 +319,7 @@ impl Component for Cell {
         let mut hovered = use_state(|| false);
         let mut pressed = use_state(|| false);
         let label = self.slot.as_ref().map_or_else(|| tr("Leerer Platz"), slot_label);
-        let icon_key: Option<IconKey> = self.slot.as_ref().map(|s| (s.item.clone(), s.dye, s.glint));
+        let icon_key: Option<IconKey> = self.slot.as_ref().map(|s| (s.item.clone(), s.dye, s.glint, s.head.clone()));
         let art = use_state(|| icon_key.as_ref().and_then(|k| cached_icon(k).map(|p| (k.clone(), p))));
         use_side_effect_with_deps(&icon_key, move |key| {
             let Some(key) = key.clone() else { return };
@@ -489,7 +489,7 @@ mod tests {
     }
 
     fn slot(name: Words, count: u32, lore: Vec<Words>) -> Slot {
-        Slot { item: "diamond_sword".into(), name, count, lore, glint: false, rgb: None, named: true, dye: None }
+        Slot { item: "diamond_sword".into(), name, count, lore, glint: false, rgb: None, named: true, dye: None, head: None }
     }
 
     #[test]
