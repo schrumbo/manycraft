@@ -11,7 +11,8 @@ use anyhow::{Context, Result, anyhow};
 use serde_json::Value;
 
 use super::figure::{Models, Sheet};
-use super::font::Font;
+use super::font::{self, Font};
+use super::layers::Cache;
 use super::skins::Skins;
 use super::super::serverpack::Cached;
 use super::model::Source;
@@ -160,7 +161,7 @@ impl Assets {
     /// Reads a client jar and layers the resource packs at `packs` over it, later packs over earlier ones. A pack that cannot be read is skipped.
     pub fn from_layers(reader: impl Read + Seek, packs: &[PathBuf]) -> Result<Self> {
         let mut assets = Assets { blockstates: HashMap::new(), models: HashMap::new(), textures: Vec::new(), names: HashMap::new(), grass: None, foliage: None, dry_foliage: None, sun: None, end_sky: None, moon: Default::default(), vignette: None, figures: Models::load()?, pngs: HashMap::new(), sheets: Mutex::default(), data: HashMap::new(), skins: Skins::cached(), font: None };
-        let mut fonts: HashMap<String, Vec<u8>> = HashMap::new();
+        let mut fonts: HashMap<String, Vec<Vec<u8>>> = HashMap::new();
         assets.absorb(zip::ZipArchive::new(reader).context("not a jar")?, &mut fonts, false)?;
         for path in packs {
             let read = std::fs::File::open(path).map_err(anyhow::Error::from).and_then(|f| zip::ZipArchive::new(std::io::BufReader::new(f)).map_err(anyhow::Error::from));
@@ -169,13 +170,14 @@ impl Assets {
             }
         }
         anyhow::ensure!(!assets.blockstates.is_empty() && !assets.textures.is_empty(), "the jar has no block art");
-        assets.font = Font::load(|p| fonts.get(p).cloned());
+        assets.font = Font::load(|p| fonts.get(p).cloned().unwrap_or_default());
         Ok(assets)
     }
 
-    fn absorb<R: Read + Seek>(&mut self, mut zip: zip::ZipArchive<R>, fonts: &mut HashMap<String, Vec<u8>>, pack: bool) -> Result<()> {
+    fn absorb<R: Read + Seek>(&mut self, mut zip: zip::ZipArchive<R>, fonts: &mut HashMap<String, Vec<Vec<u8>>>, pack: bool) -> Result<()> {
         let assets = self;
         let mut bytes = Vec::new();
+        let mut defs: Vec<Value> = Vec::new();
         for i in 0..zip.len() {
             let mut entry = zip.by_index(i)?;
             let Some(name) = entry.name().ok().map(|n| n.to_string()) else { continue };
@@ -217,9 +219,10 @@ impl Assets {
             bytes.clear();
             entry.read_to_end(&mut bytes)?;
             if font {
-                if !pack {
-                    fonts.insert(path, bytes.clone());
+                if path.ends_with(".json") && let Ok(def) = serde_json::from_slice::<Value>(&bytes) {
+                    defs.push(def);
                 }
+                fonts.entry(q(&path)).or_default().insert(0, bytes.clone());
                 continue;
             }
             if sheet {
@@ -259,6 +262,23 @@ impl Assets {
                         }
                     }
                     _ => {}
+                }
+            }
+        }
+        if pack {
+            for file in defs.iter().flat_map(font::sheets_of) {
+                let key = font::locate(&file, "textures");
+                if fonts.contains_key(&key) {
+                    continue;
+                }
+                let (ns, rest) = key.split_once(':').filter(|(ns, _)| !ns.contains('/')).unwrap_or(("minecraft", key.as_str()));
+                if let Ok(mut entry) = zip.by_name(&format!("assets/{ns}/{rest}"))
+                    && entry.size() <= MAX_ENTRY
+                {
+                    bytes.clear();
+                    if entry.read_to_end(&mut bytes).is_ok() {
+                        fonts.insert(key, vec![bytes.clone()]);
+                    }
                 }
             }
         }
@@ -374,11 +394,7 @@ pub fn shared() -> Result<Arc<Assets>> {
     loaded
 }
 
-static LAYERED: Mutex<Vec<(Vec<String>, Arc<Assets>, Instant)>> = Mutex::new(Vec::new());
-
-fn layers() -> MutexGuard<'static, Vec<(Vec<String>, Arc<Assets>, Instant)>> {
-    LAYERED.lock().unwrap_or_else(PoisonError::into_inner)
-}
+static LAYERED: Cache<Assets> = Cache::new();
 
 /// The shared art with the server packs `packs` layered over it, in push order; one copy per list of packs, dropped after a minute
 /// without a picture. Plain [`shared`] art when there are none or a pack list cannot be built.
@@ -387,9 +403,8 @@ pub fn layered(packs: &[Cached]) -> Result<Arc<Assets>> {
         return shared();
     }
     let key: Vec<String> = packs.iter().map(|p| p.hash.clone()).collect();
-    if let Some(found) = layers().iter_mut().find(|l| l.0 == key) {
-        found.2 = Instant::now();
-        return Ok(Arc::clone(&found.1));
+    if let Some(found) = LAYERED.get(&key) {
+        return Ok(found);
     }
     let paths: Vec<PathBuf> = packs.iter().map(|p| p.path.clone()).collect();
     let built = crate::core::install::with_client_jar(VERSION, |jar| {
@@ -403,25 +418,7 @@ pub fn layered(packs: &[Cached]) -> Result<Arc<Assets>> {
             shared()?
         }
     };
-    let mut held = layers();
-    let first = held.is_empty();
-    held.push((key, Arc::clone(&assets), Instant::now()));
-    drop(held);
-    if first {
-        let swept = std::thread::Builder::new().name("render-layers".into()).spawn(|| {
-            loop {
-                std::thread::sleep(SWEEP);
-                let mut held = layers();
-                held.retain(|l| l.2.elapsed() < IDLE);
-                if held.is_empty() {
-                    return;
-                }
-            }
-        });
-        if swept.is_err() {
-            layers().clear();
-        }
-    }
+    LAYERED.put(key, Arc::clone(&assets));
     Ok(assets)
 }
 
@@ -505,5 +502,33 @@ mod tests {
         std::fs::write(&bad, b"not a zip").unwrap();
         let assets = Assets::from_layers(Cursor::new(jar()), &[bad, dir.path().join("missing.zip")]).unwrap();
         assert_eq!(first_pixel(&assets, "block/stone"), [255, 0, 0, 255]);
+    }
+
+    fn solid8(color: [u8; 4]) -> Vec<u8> {
+        let mut out = Cursor::new(Vec::new());
+        image::DynamicImage::ImageRgba8(image::RgbaImage::from_pixel(8, 8, image::Rgba(color))).write_to(&mut out, image::ImageFormat::Png).unwrap();
+        out.into_inner()
+    }
+
+    #[test]
+    fn a_pack_adds_its_glyphs_in_front_of_the_games_font_and_finds_sheets_anywhere_in_its_namespaces() {
+        let base = zip(&[
+            ("assets/minecraft/blockstates/stone.json", br#"{}"#.to_vec()),
+            ("assets/minecraft/textures/block/stone.png", png([255, 0, 0, 255])),
+            ("assets/minecraft/font/default.json", br#"{"providers":[{"type":"bitmap","file":"minecraft:font/ascii.png","ascent":7,"height":8,"chars":["A"]}]}"#.to_vec()),
+            ("assets/minecraft/textures/font/ascii.png", solid8([255, 255, 255, 255])),
+        ]);
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("p.zip");
+        std::fs::write(&path, zip(&[
+            ("assets/minecraft/font/default.json", br#"{"providers":[{"type":"bitmap","file":"myns:gui/glyph.png","ascent":7,"height":8,"chars":["\ue000"]},{"type":"bitmap","file":"minecraft:font/ascii.png","ascent":7,"height":8,"chars":["B"]}]}"#.to_vec()),
+            ("assets/myns/textures/gui/glyph.png", solid8([1, 2, 3, 255])),
+        ])).unwrap();
+        let plain = Assets::from_layers(Cursor::new(base.clone()), &[]).unwrap();
+        let plain = plain.font.as_ref().unwrap();
+        assert_eq!((plain.text_width("A"), plain.text_width("\u{e000}")), (9, 6), "an unknown glyph has the fallback width");
+        let layered = Assets::from_layers(Cursor::new(base), &[path]).unwrap();
+        let font = layered.font.as_ref().unwrap();
+        assert_eq!((font.text_width("A"), font.text_width("\u{e000}"), font.text_width("B")), (9, 9, 9), "the game's glyphs stay and the pack's come with theirs");
     }
 }

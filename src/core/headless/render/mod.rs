@@ -16,6 +16,7 @@ mod font;
 pub mod hud;
 mod item;
 mod label;
+mod layers;
 mod skins;
 pub mod skull;
 mod light;

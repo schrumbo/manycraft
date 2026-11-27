@@ -119,7 +119,7 @@ fn overlaid(picture: Vec<u8>, request: &Request) -> Vec<u8> {
         return picture;
     }
     let Some(mut image) = image::RgbaImage::from_raw(w, h, picture) else { return Vec::new() };
-    if let Err(e) = hud::draw(&mut image, &request.hud) {
+    if let Err(e) = hud::draw(&mut image, &request.hud, &request.packs) {
         eprintln!("heads-up display not drawn: {e:#}");
     }
     image.into_raw()

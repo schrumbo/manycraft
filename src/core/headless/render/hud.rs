@@ -8,6 +8,7 @@ use anyhow::Result;
 use image::RgbaImage;
 use serde::{Deserialize, Serialize};
 
+use super::super::serverpack::Cached;
 use crate::core::chat_text::Run;
 
 mod art;
@@ -229,9 +230,9 @@ impl Default for Hud {
     }
 }
 
-/// Draws `hud` over `image`, a picture through the player's eyes, with the shared art.
-pub fn draw(image: &mut RgbaImage, hud: &Hud) -> Result<()> {
-    let art = shared()?;
+/// Draws `hud` over `image`, a picture through the player's eyes, with the shared art under the server `packs`.
+pub fn draw(image: &mut RgbaImage, hud: &Hud, packs: &[Cached]) -> Result<()> {
+    let art = art::layered(packs)?;
     draw_with(image, hud, &art);
     Ok(())
 }
