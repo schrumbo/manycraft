@@ -128,7 +128,36 @@ fn textured(request: &Request) -> anyhow::Result<Vec<u8>> {
     let area = Area::new(&request.world, ((x.floor() as i32) >> 4, (z.floor() as i32) >> 4), u32::from(DISTANCE) + 1);
     let (w, h) = (request.width.max(1), request.height.max(1));
     let camera = Camera { pos: [x, y + EYE_HEIGHT, z], yaw: request.rotation[0], pitch: request.rotation[1], fov: FOV_Y, distance: DISTANCE };
-    Ok(render::render(&area, &request.world.biomes, &request.seen, &camera, &request.world.sky, w, h, &assets, request.hud.parts).into_raw())
+    let skulls = render::skull::entities(&request.world.skulls, |x, y, z| area.state(x, y, z));
+    let seen = Placed::new(&request.seen, skulls);
+    Ok(render::render(&area, &request.world.biomes, &seen, &camera, &request.world.sky, w, h, &assets, request.hud.parts).into_raw())
+}
+
+/// The entities of a picture and the skull blocks of its world, which the game draws like entities.
+struct Placed<'a> {
+    seen: &'a Seen,
+    all: Vec<render::Entity>,
+}
+
+impl<'a> Placed<'a> {
+    fn new(seen: &'a Seen, skulls: Vec<render::Entity>) -> Self {
+        let all = if skulls.is_empty() { Vec::new() } else { seen.entities.iter().cloned().chain(skulls).collect() };
+        Self { seen, all }
+    }
+}
+
+impl render::Entities for Placed<'_> {
+    fn entities(&self) -> &[render::Entity] {
+        if self.all.is_empty() { &self.seen.entities } else { &self.all }
+    }
+
+    fn hand(&self) -> Option<&render::Hand> {
+        render::Entities::hand(self.seen)
+    }
+
+    fn map(&self, id: i32) -> Option<&render::MapPicture> {
+        render::Entities::map(self.seen, id)
+    }
 }
 
 struct Area {

@@ -204,6 +204,9 @@ pub struct Slot {
     /// The dye colour of leather armor and other dyeable items, `0xRRGGBB`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dye: Option<u32>,
+    /// Whose head a player head shows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub head: Option<crate::core::headless::Profile>,
 }
 
 /// What a server last showed big or above the hotbar; `at` is the Unix second of the last change.

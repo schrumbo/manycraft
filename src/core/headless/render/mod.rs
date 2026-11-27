@@ -17,6 +17,7 @@ pub mod hud;
 mod item;
 mod label;
 mod skins;
+pub mod skull;
 mod light;
 mod map;
 mod model;
@@ -30,12 +31,30 @@ use serde_json::Value;
 
 pub use self::assets::{Assets, shared};
 pub use self::environment::{Cardinal, Environment, Skybox};
-pub use self::entity::{Data, Display, DisplayKind, Entities, Entity, Hand, Item, MapPicture, Nobody, Pose, Skin, Text, slot};
+pub use self::skins::texture_hash;
+pub use self::entity::{Data, Display, DisplayKind, Entities, Entity, Hand, Item, MapPicture, Nobody, Pose, Profile, Skin, Text, slot};
 use self::hud::Parts;
 use self::light::Lightmap;
 use self::raster::{Fog, Later, Target};
 use self::scene::{Scene, View};
 use self::sky::Atmosphere;
+
+/// The 64 × 64 skin a head of `profile` shows: its skin when that arrives within `wait`, otherwise the default skin the game
+/// gives the profile. Blocks while it waits: call it off the UI thread.
+pub fn head_skin(profile: Option<&Profile>, wait: std::time::Duration) -> anyhow::Result<image::RgbaImage> {
+    use anyhow::Context;
+    let assets = shared()?;
+    let skin = match profile.and_then(|p| assets.skins.wait(p, wait)) {
+        Some(sheet) => sheet,
+        None => {
+            let uuid = profile.map_or_else(Default::default, Profile::default_id);
+            let (path, _) = actor::default_skin(&Skin { uuid, ..Skin::default() });
+            assets.sheet(&path).context("default skin missing")?
+        }
+    };
+    let side = skin.texture.size;
+    Ok(image::RgbaImage::from_fn(side, side, |x, y| image::Rgba(skin.texture.levels[0][(y * side + x) as usize])))
+}
 
 /// The blocks a picture is drawn from.
 pub trait Blocks {

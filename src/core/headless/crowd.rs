@@ -400,7 +400,7 @@ impl Crowd {
             pose: pose(mob.pose),
             flags: mob.flags,
             name,
-            equipment: mob.equipment.as_deref().map(|worn| worn.map(|w| w.and_then(Worn::item))).unwrap_or_default(),
+            equipment: mob.equipment.as_deref().map(|worn| worn.each_ref().map(|w| w.as_ref().and_then(Worn::item))).unwrap_or_default(),
             data,
         }
     }
@@ -709,29 +709,31 @@ fn listed(names: &'static [&'static str], id: i32) -> &'static str {
 }
 
 /// An item an entity wears or holds, kept small: an index into the item table.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 struct Worn {
     item: u16,
     count: u8,
     glint: bool,
     dye: Option<u32>,
+    profile: Option<Box<render::Profile>>,
 }
 
 impl Worn {
     fn new(stack: &Stack) -> Option<Self> {
         let item = u16::try_from(stack.item).ok().filter(|i| usize::from(*i) < ITEMS.len())?;
-        Some(Self { item, count: stack.count.clamp(1, 255) as u8, glint: stack.glint, dye: stack.dye })
+        let profile = stack.profile.clone().filter(|_| ITEMS[usize::from(item)].0 == "player_head").map(Box::new);
+        Some(Self { item, count: stack.count.clamp(1, 255) as u8, glint: stack.glint, dye: stack.dye, profile })
     }
 
-    fn item(self) -> Option<Item> {
+    fn item(&self) -> Option<Item> {
         let &(id, ..) = ITEMS.get(usize::from(self.item))?;
-        Some(Item { id, count: self.count, glint: self.glint, dye: self.dye, trim: None, profile: None, map: None })
+        Some(Item { id, count: self.count, glint: self.glint, dye: self.dye, trim: None, profile: self.profile.as_deref().cloned(), map: None })
     }
 }
 
 fn picture_item(stack: &Stack) -> Option<Item> {
     let &(id, ..) = usize::try_from(stack.item).ok().and_then(|i| ITEMS.get(i))?;
-    Some(Item { id, count: stack.count.clamp(1, 255) as u8, glint: stack.glint, dye: stack.dye, trim: None, profile: None, map: stack.map })
+    Some(Item { id, count: stack.count.clamp(1, 255) as u8, glint: stack.glint, dye: stack.dye, trim: None, profile: stack.profile.clone().filter(|_| id == "player_head"), map: stack.map })
 }
 
 fn textures(value: &str) -> Option<(Option<[u8; 32]>, bool)> {

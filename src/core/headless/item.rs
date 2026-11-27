@@ -2,14 +2,17 @@
 //! synchronizes is read to its last byte, and only what a player sees of the stack is kept.
 
 use anyhow::{Result, bail, ensure};
+use serde_json::Value;
 
-use super::render::hud;
+use super::render::{self, Profile, hud, texture_hash};
 use super::text::{self, Line};
 use super::v777::{ITEMS, component, consume_effect};
 use super::wire::In;
 
 const MAX_DEPTH: usize = 8;
 const MAX_LORE: usize = 256;
+const MAX_PROPERTIES: usize = 16;
+const HEAD_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
 
 /// What the player sees of an item stack.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -24,10 +27,13 @@ pub struct Stack {
     /// Damage taken, and the damage it survives when the stack sets its own (`Some(0)`: it cannot break).
     pub damage: i32,
     pub max_damage: Option<i32>,
+    /// Whose head a player head shows.
+    pub profile: Option<Profile>,
 }
 
 #[derive(Default)]
 struct View {
+    profile: Option<Profile>,
     name: Option<Line>,
     item_name: Option<Line>,
     lore: Vec<Line>,
@@ -41,8 +47,14 @@ struct View {
 }
 
 /// The picture of item `id` (`stone`) as the inventory draws it, `px` × `px` pixels; `Ok(None)` for an id this version does not
-/// know and for heads, whose model is a template the game draws specially; an error when the game's art cannot be read.
-pub fn icon(id: &str, dye: Option<u32>, glint: bool, px: u32) -> Result<Option<image::RgbaImage>> {
+/// know and for the heads of mobs, whose model is a template the game draws specially; a player head is drawn from the
+/// skin of `profile` once it is here (waiting a few seconds), otherwise from the default skin; an error when the game's art cannot be read.
+pub fn icon(id: &str, dye: Option<u32>, glint: bool, profile: Option<&Profile>, px: u32) -> Result<Option<image::RgbaImage>> {
+    if id.strip_prefix("minecraft:").unwrap_or(id) == "player_head" {
+        let skin = render::head_skin(profile, HEAD_WAIT)?;
+        let art = hud::shared()?;
+        return Ok(Some(hud::head_icon(&art, &skin, px)));
+    }
     if id.ends_with("_head") || id.ends_with("_skull") {
         return Ok(None);
     }
@@ -60,7 +72,7 @@ pub fn stack(r: &mut In) -> Result<Option<Stack>> {
     }
     let item = r.varint()?;
     let view = patch(r, 0)?;
-    Ok(Some(Stack { item, count, name: view.name.or(view.item_name), lore: view.lore, glint: view.glint.unwrap_or(view.enchanted), map: view.map, dye: view.dye, damage: view.damage, max_damage: if view.unbreakable { Some(0) } else { view.max_damage } }))
+    Ok(Some(Stack { item, count, name: view.name.or(view.item_name), lore: view.lore, glint: view.glint.unwrap_or(view.enchanted), map: view.map, dye: view.dye, damage: view.damage, max_damage: if view.unbreakable { Some(0) } else { view.max_damage }, profile: view.profile }))
 }
 
 /// Reads a list of optional item stacks (VarInt length), at most `max` of them.
@@ -110,6 +122,7 @@ fn read(r: &mut In, id: i32, depth: usize, view: &mut View) -> Result<()> {
         component::DAMAGE => view.damage = r.varint()?,
         component::MAX_DAMAGE => view.max_damage = Some(r.varint()?),
         component::UNBREAKABLE => view.unbreakable = true,
+        component::PROFILE => view.profile = profile(r)?,
         _ => {
             if !plain(r, id)? {
                 structured(r, id, depth)?;
@@ -348,7 +361,7 @@ fn content(r: &mut In, id: i32) -> Result<()> {
             varint(r)?;
             each(r, firework_explosion)
         }
-        component::PROFILE => profile(r),
+        component::PROFILE => profile(r).map(drop),
         component::BANNER_PATTERNS => each(r, |r| {
             holder(r, |r| {
                 string(r)?;
@@ -590,33 +603,72 @@ fn firework_explosion(r: &mut In) -> Result<()> {
     flag(r)
 }
 
-/// Reads past a resolvable profile.
-pub fn profile(r: &mut In) -> Result<()> {
-    either(
-        r,
-        |r| {
-            r.uuid()?;
-            string(r)?;
-            profile_properties(r)
-        },
-        |r| {
-            opt(r, string)?;
-            opt(r, |r| r.uuid().map(drop))?;
-            profile_properties(r)
-        },
-    )?;
+/// Reads a resolvable profile: a full one (id, name, properties) or a partial one with any of name and id, then the
+/// properties; `None` when it names nobody.
+pub fn profile(r: &mut In) -> Result<Option<Profile>> {
+    let (mut name, mut id) = (None, None);
+    let properties = if r.bool()? {
+        id = Some(r.uuid()?);
+        name = Some(r.string()?);
+        profile_properties(r)?
+    } else {
+        if r.bool()? {
+            name = Some(r.string()?);
+        }
+        if r.bool()? {
+            id = Some(r.uuid()?);
+        }
+        profile_properties(r)?
+    };
     for _ in 0..3 {
         opt(r, string)?;
     }
-    opt(r, flag)
+    opt(r, flag)?;
+    let url = properties.iter().find(|(key, _)| key == "textures").and_then(|(_, value)| texture_url(value));
+    Ok(make_profile(name, id, url))
 }
 
-fn profile_properties(r: &mut In) -> Result<()> {
-    each(r, |r| {
-        string(r)?;
-        string(r)?;
-        opt(r, string)
-    })
+fn make_profile(name: Option<String>, id: Option<uuid::Uuid>, url: Option<String>) -> Option<Profile> {
+    let (name, id) = (name.filter(|n| !n.is_empty()), id.filter(|i| !i.is_nil()));
+    (name.is_some() || id.is_some() || url.is_some()).then_some(Profile { name, id, url })
+}
+
+fn profile_properties(r: &mut In) -> Result<Vec<(String, String)>> {
+    let mut out = Vec::new();
+    for _ in 0..r.list()? {
+        let (name, value) = (r.string()?, r.string()?);
+        opt(r, string)?;
+        if out.len() < MAX_PROPERTIES {
+            out.push((name, value));
+        }
+    }
+    Ok(out)
+}
+
+/// The skin address in a `textures` property (base64 JSON), only when it is on the game's texture server.
+pub fn texture_url(value: &str) -> Option<String> {
+    use base64::Engine;
+    let json: Value = serde_json::from_slice(&base64::engine::general_purpose::STANDARD.decode(value).ok()?).ok()?;
+    let url = json.get("textures")?.get("SKIN")?.get("url")?.as_str()?;
+    texture_hash(url).map(|_| url.to_owned())
+}
+
+/// The profile of a skull block entity or a `profile` tag: a name, or a compound with `name`, `id` (four ints or a
+/// string) and `properties`.
+pub fn profile_tag(tag: &Value) -> Option<Profile> {
+    if let Some(name) = tag.as_str() {
+        return make_profile(Some(name.to_owned()), None, None);
+    }
+    let id = tag.get("id").and_then(|id| match id {
+        Value::Array(ints) if ints.len() == 4 => {
+            let word = |i: usize| ints[i].as_i64().map(|v| v as u32);
+            Some(uuid::Uuid::from_u64_pair(u64::from(word(0)?) << 32 | u64::from(word(1)?), u64::from(word(2)?) << 32 | u64::from(word(3)?)))
+        }
+        Value::String(text) => uuid::Uuid::parse_str(text).ok(),
+        _ => None,
+    });
+    let url = tag.get("properties").and_then(Value::as_array).into_iter().flatten().find(|p| p.get("name").and_then(Value::as_str) == Some("textures")).and_then(|p| texture_url(p.get("value")?.as_str()?));
+    make_profile(tag.get("name").and_then(Value::as_str).map(str::to_owned), id, url)
 }
 
 fn resolvable_int(r: &mut In) -> Result<()> {
@@ -646,9 +698,8 @@ mod tests {
 
     #[test]
     fn heads_and_unknown_items_have_no_icon_and_never_touch_the_art() {
-        assert!(matches!(icon("player_head", None, false, 64), Ok(None)));
-        assert!(matches!(icon("zombie_head", None, false, 64), Ok(None)));
-        assert!(matches!(icon("not_an_item", None, false, 64), Ok(None)));
+        assert!(matches!(icon("zombie_head", None, false, None, 64), Ok(None)));
+        assert!(matches!(icon("not_an_item", None, false, None, 64), Ok(None)));
     }
 
     fn nbt_text(o: &mut Out, s: &str) {
@@ -779,7 +830,7 @@ mod tests {
             }),
         ];
         let s = decode(&item(2, 9, &comps, &[]));
-        assert_eq!(s, Stack { item: 9, count: 2, name: Some(line("Hi")), lore: vec![line("a"), line("b")], glint: true, map: Some(12), dye: None, damage: 0, max_damage: None });
+        assert_eq!(s, Stack { item: 9, count: 2, name: Some(line("Hi")), lore: vec![line("a"), line("b")], glint: true, map: Some(12), dye: None, damage: 0, max_damage: None, profile: None });
     }
 
     #[test]
@@ -962,6 +1013,81 @@ mod tests {
             o.bool(false).bool(true).string("Name").bool(false).varint(0);
             o.bool(false).bool(false).bool(false).bool(false);
         });
+    }
+
+    fn textures(url: &str) -> String {
+        use base64::Engine;
+        base64::engine::general_purpose::STANDARD.encode(serde_json::json!({"textures": {"SKIN": {"url": url}}}).to_string())
+    }
+
+    fn read_profile(fill: impl FnOnce(&mut Out)) -> Option<Profile> {
+        let mut o = Out::default();
+        fill(&mut o);
+        o.bool(false).bool(false).bool(false).bool(false);
+        let mut r = In::new(&o.0);
+        let got = profile(&mut r).unwrap();
+        assert_eq!(r.left(), 0);
+        got
+    }
+
+    const SKIN: &str = "http://textures.minecraft.net/texture/0a1b2c3d";
+
+    #[test]
+    #[ignore = "needs the client jar and the network; HEAD_SHOTS=<folder> writes the pictures"]
+    fn head_icons_for_a_look() {
+        let Ok(dir) = std::env::var("HEAD_SHOTS") else { return };
+        std::fs::create_dir_all(&dir).unwrap();
+        let by_url = Profile { name: Some("Notch".into()), id: None, url: Some("http://textures.minecraft.net/texture/292009a4925b58f02c77dadc3ecef07ea4c7472f64e0fdc32ce5522489362680".into()) };
+        let by_name = Profile { name: Some("jeb_".into()), ..Profile::default() };
+        let unknown = Profile { name: Some("Nobody_zz9".into()), ..Profile::default() };
+        for (name, profile) in [("url", Some(by_url)), ("name", Some(by_name)), ("unknown", Some(unknown)), ("none", None)] {
+            let picture = icon("player_head", None, false, profile.as_ref(), 128).unwrap().unwrap();
+            picture.save(std::path::Path::new(&dir).join(format!("icon-{name}.png"))).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_full_profile_gives_id_name_and_the_skin_address() {
+        let id = Uuid::from_u128(7);
+        let got = read_profile(|o| {
+            o.bool(true).uuid(id).string("Notch").varint(2);
+            o.string("other").string("x").bool(false);
+            o.string("textures").string(&textures(SKIN)).bool(true).string("sig");
+        });
+        assert_eq!(got, Some(Profile { name: Some("Notch".into()), id: Some(id), url: Some(SKIN.into()) }));
+    }
+
+    #[test]
+    fn a_partial_profile_may_hold_only_a_name_or_only_an_id() {
+        let named = read_profile(|o| {
+            o.bool(false).bool(true).string("jeb_").bool(false).varint(0);
+        });
+        assert_eq!(named, Some(Profile { name: Some("jeb_".into()), ..Profile::default() }));
+        let id = Uuid::from_u128(9);
+        let by_id = read_profile(|o| {
+            o.bool(false).bool(false).bool(true).uuid(id).varint(0);
+        });
+        assert_eq!(by_id, Some(Profile { id: Some(id), ..Profile::default() }));
+        assert_eq!(read_profile(|o| { o.bool(false).bool(false).bool(false).varint(0); }), None);
+    }
+
+    #[test]
+    fn only_skins_on_the_texture_server_are_taken_from_a_profile() {
+        assert_eq!(texture_url(&textures(SKIN)).as_deref(), Some(SKIN));
+        assert_eq!(texture_url(&textures("https://evil.example/texture/0a1b")), None);
+        assert_eq!(texture_url(&textures("https://textures.minecraft.net.evil.example/texture/0a1b")), None);
+        assert_eq!(texture_url(&textures("file:///etc/passwd")), None);
+        assert_eq!(texture_url("not base64 json"), None);
+    }
+
+    #[test]
+    fn a_profile_tag_is_a_name_or_a_compound_with_ints_or_text_id() {
+        let ints = serde_json::json!({"name": "A", "id": [0, 7, 0, 9], "properties": [{"name": "textures", "value": textures(SKIN)}]});
+        assert_eq!(profile_tag(&ints), Some(Profile { name: Some("A".into()), id: Some(Uuid::from_u64_pair(7, 9)), url: Some(SKIN.into()) }));
+        let text = serde_json::json!({"id": "00000000-0000-0000-0000-000000000005"});
+        assert_eq!(profile_tag(&text).and_then(|p| p.id), Some(Uuid::from_u128(5)));
+        assert_eq!(profile_tag(&serde_json::json!("Steve")), Some(Profile { name: Some("Steve".into()), ..Profile::default() }));
+        assert_eq!(profile_tag(&serde_json::json!({})), None);
     }
 
     #[test]
