@@ -3,6 +3,7 @@
 
 use super::super::effect::{Effect, Redraw};
 use super::super::model::{Model, Shows};
+use crate::core::chat_text;
 use crate::core::ipc::{Click, FromMod, ToMod};
 
 /// Takes in what the server of `key` shows it now.
@@ -79,6 +80,14 @@ pub(super) fn click(m: &Model, key: String, menu: i32, slot: i16, click: Click, 
 pub(super) fn close(m: &Model, key: String, menu: i32, out: &mut Vec<Effect>) {
     if open(m, &key, menu) {
         out.push(Effect::Send { key, message: ToMod::CloseMenu { menu } });
+    }
+}
+
+/// Sends the line a click on chat text asked for as the user's, to `key` alone and only when it is fit to send.
+pub(super) fn run_command(m: &Model, key: String, command: String, out: &mut Vec<Effect>) {
+    let Some(text) = chat_text::sendable(command.trim()) else { return };
+    if m.games.get(&key).is_some_and(|g| g.connection && g.phase.can_chat()) {
+        out.push(Effect::Send { key, message: ToMod::ChatSend { text: text.trim().to_owned() } });
     }
 }
 
@@ -183,6 +192,23 @@ mod tests {
         assert!(matches!(fx.as_slice(), [Effect::Send { message: ToMod::Click { menu: 1, slot: 0, click: Click::Shift }, .. }]), "{fx:?}");
         let fx = run(&mut m, &s, Instant::now(), Event::CloseMenu { key: key.clone(), menu: 1 });
         assert!(matches!(fx.as_slice(), [Effect::Send { message: ToMod::CloseMenu { menu: 1 }, .. }]), "{fx:?}");
+    }
+
+    #[test]
+    fn a_clicked_command_goes_once_to_its_own_account_and_only_when_fit() {
+        let (mut m, key, s) = playing();
+        let send = |m: &mut Model, key: &str, command: &str| run(m, &s, Instant::now(), Event::RunCommand { key: key.to_owned(), command: command.to_owned() });
+        let fx = send(&mut m, &key, "  /spawn ");
+        assert!(matches!(fx.as_slice(), [Effect::Send { key: k, message: ToMod::ChatSend { text } }] if *k == key && text == "/spawn"), "{fx:?}");
+        assert!(send(&mut m, &key, "   ").is_empty());
+        assert!(send(&mut m, &key, "/a\nb").is_empty());
+        assert!(send(&mut m, &key, &"x".repeat(crate::core::chat_text::SENDABLE_MAX + 1)).is_empty());
+        assert!(send(&mut m, "nobody", "/spawn").is_empty());
+        m.games.get_mut(&key).unwrap().connection = false;
+        assert!(send(&mut m, &key, "/spawn").is_empty(), "a game with a window is not driven from here");
+        m.games.get_mut(&key).unwrap().connection = true;
+        report(&mut m, &s, Report::Exited { key: key.clone(), code: Some(0) });
+        assert!(send(&mut m, &key, "/spawn").is_empty(), "a game that is gone gets nothing");
     }
 
     #[test]

@@ -202,6 +202,7 @@ pub fn reduce(model: &mut Model, env: &Env, event: Event) -> Vec<Effect> {
                 out.push(Effect::Send { key, message: crate::core::ipc::ToMod::ChatSend { text } });
             }
         }
+        Event::RunCommand { key, command } => screen::run_command(model, key, command, &mut out),
         Event::Say { keys, text } => said::say(model, &keys, text, &mut out),
         Event::ReleaseDue { key } => said::retry(model, &key, &mut out),
         Event::HoldExpired { key, id, ticket } => said::expire(model, &key, id, ticket, &mut out),
