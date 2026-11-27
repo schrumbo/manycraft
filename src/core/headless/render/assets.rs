@@ -426,17 +426,16 @@ pub fn layered(packs: &[Cached]) -> Result<Arc<Assets>> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
+pub(super) mod fixtures {
     use std::io::{Cursor, Write};
 
-    fn png(color: [u8; 4]) -> Vec<u8> {
+    pub fn png(color: [u8; 4]) -> Vec<u8> {
         let mut out = Cursor::new(Vec::new());
         image::DynamicImage::ImageRgba8(image::RgbaImage::from_pixel(2, 2, image::Rgba(color))).write_to(&mut out, image::ImageFormat::Png).unwrap();
         out.into_inner()
     }
 
-    fn zip(entries: &[(&str, Vec<u8>)]) -> Vec<u8> {
+    pub fn zip(entries: &[(&str, Vec<u8>)]) -> Vec<u8> {
         let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
         for (name, bytes) in entries {
             zip.start_file(*name, zip::write::SimpleFileOptions::default()).unwrap();
@@ -445,15 +444,24 @@ mod tests {
         zip.finish().unwrap().into_inner()
     }
 
-    fn jar() -> Vec<u8> {
+    pub fn jar() -> Vec<u8> {
         zip(&[
             ("assets/minecraft/blockstates/stone.json", br#"{"variants":{"":{"model":"block/stone"}}}"#.to_vec()),
             ("assets/minecraft/models/block/stone.json", br#"{"textures":{"all":"block/stone"}}"#.to_vec()),
             ("assets/minecraft/textures/block/stone.png", png([255, 0, 0, 255])),
             ("assets/minecraft/textures/item/stick.png", png([1, 1, 1, 255])),
+            ("assets/minecraft/items/stick.json", br#"{"model":{"type":"minecraft:model","model":"minecraft:item/stick"}}"#.to_vec()),
+            ("assets/minecraft/models/item/stick.json", br#"{"parent":"builtin/generated","textures":{"layer0":"minecraft:item/stick"}}"#.to_vec()),
             ("assets/other/textures/item/ignored.png", png([9, 9, 9, 255])),
         ])
     }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fixtures::{jar, png, zip};
+    use super::*;
+    use std::io::Cursor;
 
     fn pack(dir: &Path, name: &str, entries: &[(&str, Vec<u8>)]) -> PathBuf {
         let path = dir.join(name);

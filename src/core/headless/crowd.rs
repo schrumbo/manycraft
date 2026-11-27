@@ -13,7 +13,7 @@ use crate::core::chat_text::Run;
 
 use super::item::{self, Stack};
 use super::maps::Maps;
-use super::render::{self, Data, Display, DisplayKind, Entity, Hand, MapPicture, Item, Pose, Skin, Text};
+use super::render::{self, Data, Display, DisplayKind, Entity, Hand, MapPicture, Item, Pick, Pose, Skin, Text};
 use super::text::{self, Line};
 use super::v777::entity_data as d;
 use super::v777::{ENTITY_TYPES, ITEMS, LIVING_ENTITY_TYPES, PARTICLE_TYPES, VILLAGER_PROFESSIONS, VILLAGER_TYPES, serializer as s};
@@ -727,13 +727,13 @@ impl Worn {
 
     fn item(&self) -> Option<Item> {
         let &(id, ..) = ITEMS.get(usize::from(self.item))?;
-        Some(Item { id, count: self.count, glint: self.glint, dye: self.dye, trim: None, profile: self.profile.as_deref().cloned(), map: None })
+        Some(Item { id, count: self.count, glint: self.glint, dye: self.dye, trim: None, profile: self.profile.as_deref().cloned(), map: None, pick: Pick::default() })
     }
 }
 
 fn picture_item(stack: &Stack) -> Option<Item> {
     let &(id, ..) = usize::try_from(stack.item).ok().and_then(|i| ITEMS.get(i))?;
-    Some(Item { id, count: stack.count.clamp(1, 255) as u8, glint: stack.glint, dye: stack.dye, trim: None, profile: stack.profile.clone().filter(|_| id == "player_head"), map: stack.map })
+    Some(Item { id, count: stack.count.clamp(1, 255) as u8, glint: stack.glint, dye: stack.dye, trim: None, profile: stack.profile.clone().filter(|_| id == "player_head"), map: stack.map, pick: stack.pick.clone() })
 }
 
 fn textures(value: &str) -> Option<(Option<[u8; 32]>, bool)> {
