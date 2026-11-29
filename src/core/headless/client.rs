@@ -128,7 +128,7 @@ struct Link {
     certificate: Option<Arc<ChatCertificate>>,
     signer: Option<Signer>,
     commands: Option<Tree>,
-    lines: Queue<(Option<u64>, String)>,
+    lines: Queue<(Option<u64>, String, bool)>,
     closed: bool,
     shown: Option<Shown>,
     screen: Screen,
@@ -223,13 +223,13 @@ impl Shared {
 
     /// Takes a typed line: refused at once when it cannot go out, otherwise it waits for its turn under the server's
     /// spam limit.
-    fn enqueue(&self, link: &mut Link, id: Option<u64>, text: &str) {
+    fn enqueue(&self, link: &mut Link, id: Option<u64>, text: &str, plain: bool) {
         let text = text.trim();
-        if let Some(why) = refusal(link, text) {
+        if let Some(why) = refusal(link, text, plain) {
             self.outcome(id, ChatOutcome::Refused(why));
             return;
         }
-        link.lines.push((id, text.to_owned()));
+        link.lines.push((id, text.to_owned(), plain));
         self.wake.notify_all();
     }
 
@@ -237,8 +237,8 @@ impl Shared {
     fn pump(&self, link: &mut Link) -> Option<Duration> {
         loop {
             match link.lines.next(Instant::now()) {
-                Next::Ready((id, text)) => {
-                    let outcome = match refusal(link, &text) {
+                Next::Ready((id, text, plain)) => {
+                    let outcome = match refusal(link, &text, plain) {
                         Some(why) => ChatOutcome::Refused(why),
                         None => match chat(link, &text) {
                             Ok(()) => ChatOutcome::Sent,
@@ -303,7 +303,7 @@ impl Shared {
 
     /// Reports the lines that never got their turn; they are not sent after a reconnect.
     fn drop_lines(&self, link: &mut Link) {
-        for (id, _) in link.lines.drain() {
+        for (id, ..) in link.lines.drain() {
             self.outcome(id, ChatOutcome::Refused(ChatRefusal::Dropped));
         }
     }
@@ -329,8 +329,9 @@ impl Shared {
                     write(&mut link, play::serverbound::CLIENT_COMMAND, Out::default().varint(PERFORM_RESPAWN))?;
                 }
             }
-            ToMod::ChatSend { text } => self.enqueue(&mut link, None, text),
-            ToMod::ChatLine { id, text } => self.enqueue(&mut link, Some(*id), text),
+            ToMod::ChatSend { text } => self.enqueue(&mut link, None, text, false),
+            ToMod::ChatLine { id, text } => self.enqueue(&mut link, Some(*id), text, false),
+            ToMod::ChatClick { id, text } => self.enqueue(&mut link, Some(*id), text, true),
             ToMod::Packs { policy } => link.packs = *policy,
             ToMod::Answer { id, accept } => self.answer(&mut link, id, *accept)?,
             ToMod::Click { menu, slot, click } => {
@@ -511,7 +512,7 @@ fn answer_pack(link: &mut Link, id: Uuid, accept: bool) -> Result<()> {
 }
 
 /// Why `text` cannot go out as a chat line right now, if it cannot.
-fn refusal(link: &Link, text: &str) -> Option<ChatRefusal> {
+fn refusal(link: &Link, text: &str, plain: bool) -> Option<ChatRefusal> {
     if link.phase != Phase::Play {
         return Some(ChatRefusal::NotInGame);
     }
@@ -520,6 +521,12 @@ fn refusal(link: &Link, text: &str) -> Option<ChatRefusal> {
     }
     if text.is_empty() || text.chars().any(|c| c == '§' || c < ' ' || c == '\u{7f}') {
         return Some(ChatRefusal::BadText);
+    }
+    if plain {
+        let Some(command) = text.strip_prefix('/') else { return Some(ChatRefusal::BadText) };
+        if matches!((&link.signer, &link.commands), (Some(_), Some(tree)) if !tree.signable(command).is_empty()) {
+            return Some(ChatRefusal::Signed);
+        }
     }
     None
 }
@@ -1642,6 +1649,40 @@ mod tests {
         let (id, sent) = frame(&mut server).expect("the chat line");
         assert_eq!(id, play::serverbound::CHAT);
         assert_eq!(sent.last().copied(), Some(1), "an unsigned message acknowledges nothing and carries no signature");
+    }
+
+    #[test]
+    fn a_clicked_command_goes_out_only_unsigned_and_only_as_a_command() {
+        use super::super::commands::Tree;
+        let shared = shared();
+        let now = now_millis();
+        let message = super::super::v777::ARGUMENTS.iter().position(|a| *a == "minecraft:message").unwrap() as u8;
+        let node = |flags: u8, children: &[u8], name: &str, parser: &[u8]| {
+            let mut out = vec![flags, children.len() as u8];
+            out.extend_from_slice(children);
+            if flags & 3 != 0 {
+                out.push(name.len() as u8);
+                out.extend_from_slice(name.as_bytes());
+            }
+            out.extend_from_slice(parser);
+            out
+        };
+        let mut body = vec![4];
+        body.extend(node(0, &[1, 3], "", &[]));
+        body.extend(node(1, &[2], "say", &[]));
+        body.extend(node(6, &[], "message", &[message]));
+        body.extend(node(1, &[], "list", &[]));
+        body.push(0);
+        let mut link = shared.lock();
+        link.phase = Phase::Play;
+        assert_eq!(refusal(&link, "/say hi", true), None, "no key, nothing is signed");
+        let certificate = Arc::new(test_certificate(1, now + 3_600_000, now + 7_200_000));
+        link.signer = Some(Signer::new(&certificate, link.me).unwrap());
+        link.commands = Some(Tree::read(&mut In::new(&body)).unwrap());
+        assert_eq!(refusal(&link, "/say hi", true), Some(ChatRefusal::Signed));
+        assert_eq!(refusal(&link, "/say hi", false), None, "typed commands are signed as before");
+        assert_eq!(refusal(&link, "/list", true), None);
+        assert_eq!(refusal(&link, "hello", true), Some(ChatRefusal::BadText), "a click never sends plain chat");
     }
 
     #[test]

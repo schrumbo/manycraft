@@ -90,6 +90,12 @@ pub(super) fn say(m: &mut Model, keys: &[String], text: String, out: &mut Vec<Ef
 /// The account `key` reports what became of line `id`. A line it could not write because it was not on a server goes
 /// back to waiting.
 pub(super) fn outcome(m: &mut Model, key: &str, id: u64, outcome: ChatOutcome, out: &mut Vec<Effect>) {
+    if let Some(click) = m.session.click.as_mut().filter(|c| c.key == key && c.id == id) {
+        if let ChatOutcome::Refused(why) = outcome {
+            click.refused = Some(why);
+        }
+        return;
+    }
     if let Some(queue) = m.session.outbox.held.get_mut(key)
         && let Some(at) = queue.iter().position(|l| l.id == id)
     {

@@ -2461,5 +2461,7 @@
   "Mit „Bild machen“ siehst du, was das Konto gerade sieht.": "Take a picture to see what the account sees right now.",
   "Bild von %@ ansehen": "View picture from %@",
   "Konto": "Account",
-  "Konto öffnen": "Open account"
+  "Konto öffnen": "Open account",
+  "braucht eine Signatur, die ein Klick nicht setzt": "needs a signature, which a click does not add",
+  "Nicht gesendet: %@": "Not sent: %@"
 }

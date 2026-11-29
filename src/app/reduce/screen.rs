@@ -3,6 +3,7 @@
 
 use super::super::effect::{Effect, Redraw};
 use super::super::model::{Model, Shows};
+use super::super::session::Clicked;
 use crate::core::chat_text;
 use crate::core::ipc::{Click, FromMod, ToMod};
 
@@ -67,6 +68,7 @@ pub(super) fn look(m: &mut Model, key: Option<String>, out: &mut Vec<Effect>) {
         }
     }
     m.session.screen_open = key;
+    m.session.click = None;
 }
 
 /// Sends the user's `click` on `slot` of menu `menu` that `key` has open.
@@ -83,11 +85,20 @@ pub(super) fn close(m: &Model, key: String, menu: i32, out: &mut Vec<Effect>) {
     }
 }
 
-/// Sends the line a click on chat text asked for as the user's, to `key` alone and only when it is fit to send.
-pub(super) fn run_command(m: &Model, key: String, command: String, out: &mut Vec<Effect>) {
-    let Some(text) = chat_text::sendable(command.trim()) else { return };
+/// Sends the command a click on chat text asked for as the user's, to `key` alone and only when it is a command fit to
+/// send; the account refuses it when the game would sign it, and the dialog says so.
+pub(super) fn run_command(m: &mut Model, key: String, command: String, out: &mut Vec<Effect>) {
+    let command = command.trim();
+    if !command.starts_with('/') {
+        return;
+    }
+    let Some(text) = chat_text::sendable(command) else { return };
     if m.games.get(&key).is_some_and(|g| g.connection && g.phase.can_chat()) {
-        out.push(Effect::Send { key, message: ToMod::ChatSend { text: text.trim().to_owned() } });
+        m.said_seq += 1;
+        let id = m.said_seq;
+        m.session.click = Some(Clicked { key: key.clone(), id, refused: None });
+        out.push(Effect::Send { key, message: ToMod::ChatClick { id, text } });
+        out.push(Effect::Redraw(Redraw::Chat));
     }
 }
 
@@ -103,7 +114,7 @@ mod tests {
     use super::super::super::model::{Model, Need, Phase, Primary};
     use super::super::testing::*;
     use crate::core::account::AccountKind;
-    use crate::core::ipc::{Click, FromMod, MapPicture, Menu, StateKind, ToMod, Words};
+    use crate::core::ipc::{ChatOutcome, ChatRefusal, Click, FromMod, MapPicture, Menu, StateKind, ToMod, Words};
     use crate::core::settings::Settings;
 
     fn playing() -> (Model, String, Settings) {
@@ -199,7 +210,8 @@ mod tests {
         let (mut m, key, s) = playing();
         let send = |m: &mut Model, key: &str, command: &str| run(m, &s, Instant::now(), Event::RunCommand { key: key.to_owned(), command: command.to_owned() });
         let fx = send(&mut m, &key, "  /spawn ");
-        assert!(matches!(fx.as_slice(), [Effect::Send { key: k, message: ToMod::ChatSend { text } }] if *k == key && text == "/spawn"), "{fx:?}");
+        assert!(matches!(fx.as_slice(), [Effect::Send { key: k, message: ToMod::ChatClick { text, .. } }, Effect::Redraw(Redraw::Chat)] if *k == key && text == "/spawn"), "{fx:?}");
+        assert!(send(&mut m, &key, "spawn").is_empty(), "a click never sends plain chat");
         assert!(send(&mut m, &key, "   ").is_empty());
         assert!(send(&mut m, &key, "/a\nb").is_empty());
         assert!(send(&mut m, &key, &"x".repeat(crate::core::chat_text::SENDABLE_MAX + 1)).is_empty());
@@ -209,6 +221,24 @@ mod tests {
         m.games.get_mut(&key).unwrap().connection = true;
         report(&mut m, &s, Report::Exited { key: key.clone(), code: Some(0) });
         assert!(send(&mut m, &key, "/spawn").is_empty(), "a game that is gone gets nothing");
+    }
+
+    #[test]
+    fn a_refused_click_is_kept_for_the_dialog_until_the_next_click_or_another_screen() {
+        let (mut m, key, s) = playing();
+        let send = |m: &mut Model| run(m, &s, Instant::now(), Event::RunCommand { key: key.clone(), command: "/say hi".into() });
+        let fx = send(&mut m);
+        let Some(Effect::Send { message: ToMod::ChatClick { id, .. }, .. }) = fx.first() else { panic!("{fx:?}") };
+        let id = *id;
+        assert_eq!(m.session.click.as_ref().map(|c| (c.id, c.refused)), Some((id, None)));
+        shows(&mut m, &s, &key, FromMod::ChatOutcome { id: id + 1, outcome: ChatOutcome::Refused(ChatRefusal::Signed) });
+        assert_eq!(m.session.click.as_ref().and_then(|c| c.refused), None, "another line's outcome is not its");
+        shows(&mut m, &s, &key, FromMod::ChatOutcome { id, outcome: ChatOutcome::Refused(ChatRefusal::Signed) });
+        assert_eq!(m.session.click.as_ref().and_then(|c| c.refused), Some(ChatRefusal::Signed));
+        send(&mut m);
+        assert_eq!(m.session.click.as_ref().and_then(|c| c.refused), None);
+        run(&mut m, &s, Instant::now(), Event::LookAtScreen(Some(key)));
+        assert!(m.session.click.is_none());
     }
 
     #[test]

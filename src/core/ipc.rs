@@ -113,6 +113,8 @@ pub enum ChatRefusal {
     NotRunning,
     /// The line waited for the account to get on a server and it never did in time.
     Expired,
+    /// A click asked for a command whose arguments the game signs, and a click never signs.
+    Signed,
     /// The connection failed while writing it, or a newer game reports a reason this version does not know.
     #[serde(other)]
     Failed,
@@ -239,6 +241,9 @@ pub enum ToMod {
     ChatSend { text: String },
     /// Like `ChatSend`, and the account answers with [`FromMod::ChatOutcome`] for `id`.
     ChatLine { id: u64, text: String },
+    /// A command a click on chat text asked for: like `ChatLine`, but only a command and only when it goes out unsigned;
+    /// a command with signed arguments is refused as [`ChatRefusal::Signed`].
+    ChatClick { id: u64, text: String },
     Reconnect,
     Respawn,
     Quit,
