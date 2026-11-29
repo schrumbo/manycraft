@@ -9,6 +9,7 @@ mod anvil;
 mod assets;
 mod actor;
 mod block;
+mod bounded;
 mod entity;
 mod environment;
 mod figure;

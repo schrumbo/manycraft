@@ -12,6 +12,8 @@ use crate::core::chat_text::Run;
 pub const LINE: i32 = 9;
 
 const MAX_INCLUDE: usize = 8;
+const MAX_SHEETS: usize = 128;
+const MAX_SHEET_BYTES: u64 = 64 << 20;
 
 struct Glyph {
     sheet: usize,
@@ -58,6 +60,7 @@ impl Font {
             }
         }
         let mut loaded: HashMap<String, usize> = HashMap::new();
+        let mut decoded = 0u64;
         for p in providers {
             match p.get("type").and_then(Value::as_str) {
                 Some("space") => {
@@ -76,8 +79,16 @@ impl Font {
                         Some(i) => *i,
                         None => {
                             let Some(bytes) = read(&path).into_iter().next() else { continue };
-                            let Ok(img) = image::load_from_memory_with_format(&bytes, image::ImageFormat::Png) else { continue };
-                            font.sheets.push(img.into_rgba8());
+                            if font.sheets.len() >= MAX_SHEETS {
+                                continue;
+                            }
+                            let Some(img) = super::bounded::decode(&bytes) else { continue };
+                            let size = u64::from(img.width()) * u64::from(img.height()) * 4;
+                            if decoded + size > MAX_SHEET_BYTES {
+                                continue;
+                            }
+                            decoded += size;
+                            font.sheets.push(img);
                             loaded.insert(path, font.sheets.len() - 1);
                             font.sheets.len() - 1
                         }
@@ -343,4 +354,31 @@ pub fn blend(dst: &mut Rgba<u8>, src: [u8; 4]) {
         dst.0[c] = ((u32::from(src[c]) * a * 255 + u32::from(dst.0[c]) * below + out / 2) / out) as u8;
     }
     dst.0[3] = ((out + 127) / 255).min(255) as u8;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sheet(side: u32) -> Vec<u8> {
+        let mut out = std::io::Cursor::new(Vec::new());
+        image::DynamicImage::ImageRgba8(RgbaImage::new(side, side)).write_to(&mut out, image::ImageFormat::Png).unwrap();
+        out.into_inner()
+    }
+
+    #[test]
+    fn sheets_stop_loading_when_their_decoded_size_reaches_the_cap() {
+        let letters = ["a", "b", "c", "d", "e", "f"];
+        let providers: Vec<String> = letters.iter().map(|l| format!(r#"{{"type":"bitmap","file":"minecraft:font/{l}.png","ascent":7,"height":8,"chars":["{l}"]}}"#)).collect();
+        let default = format!(r#"{{"providers":[{}]}}"#, providers.join(","));
+        let big = sheet(2048);
+        let font = Font::load(|p| match p {
+            "font/default.json" => vec![default.clone().into_bytes()],
+            _ if p.starts_with("textures/font/") => vec![big.clone()],
+            _ => Vec::new(),
+        })
+        .unwrap();
+        let widths: Vec<f32> = letters.iter().map(|l| font.text_width(l) as f32).collect();
+        assert_eq!(widths, [1.0, 1.0, 1.0, 1.0, 6.0, 6.0], "four 16 MB sheets fit in the cap, the rest are left out");
+    }
 }

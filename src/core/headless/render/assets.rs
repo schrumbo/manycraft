@@ -1,7 +1,7 @@
 //! The game's own block art, read once from the client jar: blockstates, block models, block textures and the biome
 //! colour maps. Every account's pictures share one copy, loaded on the first picture and dropped after a minute unused.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::{Read, Seek};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result, anyhow};
 use serde_json::Value;
 
+use super::bounded::{self, Budget, Taken};
 use super::figure::{Models, Sheet};
 use super::font::{self, Font};
 use super::layers::Cache;
@@ -20,7 +21,6 @@ use super::model::Source;
 const IDLE: Duration = Duration::from_secs(60);
 const SWEEP: Duration = Duration::from_secs(10);
 const RETRY: Duration = Duration::from_secs(10);
-const MAX_ENTRY: u64 = 8 << 20;
 const VERSION: &str = "26.3";
 
 /// A square texture with its mip levels, RGBA, rows top down.
@@ -142,7 +142,7 @@ impl Source for Assets {
 }
 
 fn texture(bytes: &[u8], square: bool) -> Option<Texture> {
-    let image = image::load_from_memory_with_format(bytes, image::ImageFormat::Png).ok()?.into_rgba8();
+    let image = bounded::decode(bytes)?;
     let (w, h) = image.dimensions();
     let side = if square { w.min(h) } else { w };
     if side == 0 || !square && w != h {
@@ -176,20 +176,24 @@ impl Assets {
 
     fn absorb<R: Read + Seek>(&mut self, mut zip: zip::ZipArchive<R>, fonts: &mut HashMap<String, Vec<Vec<u8>>>, pack: bool) -> Result<()> {
         let assets = self;
+        let mut budget = if pack { Budget::pack() } else { Budget::jar() };
         let mut bytes = Vec::new();
         let mut defs: Vec<Value> = Vec::new();
+        let mut own: HashSet<String> = HashSet::new();
         for i in 0..zip.len() {
             let mut entry = zip.by_index(i)?;
             let Some(name) = entry.name().ok().map(|n| n.to_string()) else { continue };
             if !pack
                 && let Some(key) = name.strip_prefix("data/minecraft/").and_then(|p| p.strip_suffix(".json")).filter(|p| p.split('/').next().is_some_and(|dir| dir.ends_with("_variant")))
             {
-                if entry.size() <= MAX_ENTRY {
-                    bytes.clear();
-                    entry.read_to_end(&mut bytes)?;
-                    if let Ok(v) = serde_json::from_slice(&bytes) {
-                        assets.data.insert(key.to_string(), v);
+                match budget.take(entry.size(), &mut entry, &mut bytes)? {
+                    Taken::Read => {
+                        if let Ok(v) = serde_json::from_slice(&bytes) {
+                            assets.data.insert(key.to_string(), v);
+                        }
                     }
+                    Taken::Skipped => {}
+                    Taken::Spent => break,
                 }
                 continue;
             }
@@ -201,8 +205,11 @@ impl Assets {
             let path = path.to_string();
             let q = |n: &str| if vanilla { n.to_string() } else { format!("{ns}:{n}") };
             if path.ends_with(".png.mcmeta") && path.starts_with("textures/entity/") {
-                bytes.clear();
-                entry.read_to_end(&mut bytes)?;
+                match budget.take(entry.size(), &mut entry, &mut bytes)? {
+                    Taken::Read => {}
+                    Taken::Skipped => continue,
+                    Taken::Spent => break,
+                }
                 if let Ok(v) = serde_json::from_slice(&bytes) {
                     assets.data.insert(q(&(path.trim_end_matches(".png.mcmeta").trim_start_matches("textures/").to_string() + ".mcmeta")), v);
                 }
@@ -211,23 +218,31 @@ impl Assets {
             let png = path.ends_with(".png");
             let extra = pack && png && path.starts_with("textures/") && !["block/", "colormap/", "environment/", "font/", "gui/", "particle/"].iter().any(|d| path.starts_with(&format!("textures/{d}"))) && path != "textures/misc/vignette.png";
             let sheet = ((path.starts_with("textures/entity/") || path.starts_with("textures/item/") || path.starts_with("textures/trims/") || path == "textures/misc/shadow.png" || path.starts_with("textures/map/")) && png) || extra;
-            let font = path.starts_with("font/") || path.starts_with("textures/font/");
+            let font = (path.starts_with("font/") || path.starts_with("textures/font/")) && (path.ends_with(".json") || png);
             let wanted = sheet || font || path.starts_with("blockstates/") || path.starts_with("models/block/") || path.starts_with("models/item/") || path.starts_with("items/") || path.starts_with("equipment/") || path.starts_with("textures/block/") || path.starts_with("textures/colormap/") || path.starts_with("textures/environment/") || path == "textures/misc/vignette.png" || (pack && path.starts_with("models/"));
-            if !wanted || entry.size() > MAX_ENTRY {
+            if !wanted {
                 continue;
             }
-            bytes.clear();
-            entry.read_to_end(&mut bytes)?;
+            match budget.take(entry.size(), &mut entry, &mut bytes)? {
+                Taken::Read => {}
+                Taken::Skipped => continue,
+                Taken::Spent => break,
+            }
+            if (png || font && !path.ends_with(".json")) && !bounded::is_png(&bytes) {
+                continue;
+            }
             if font {
                 if path.ends_with(".json") && let Ok(def) = serde_json::from_slice::<Value>(&bytes) {
                     defs.push(def);
                 }
-                fonts.entry(q(&path)).or_default().insert(0, bytes.clone());
+                let key = q(&path);
+                own.insert(key.clone());
+                fonts.entry(key).or_default().insert(0, std::mem::take(&mut bytes));
                 continue;
             }
             if sheet {
                 let key = path.strip_prefix("textures/").and_then(|p| p.strip_suffix(".png")).unwrap_or(&path);
-                assets.pngs.insert(q(key), bytes.clone());
+                assets.pngs.insert(q(key), std::mem::take(&mut bytes));
                 continue;
             }
             if let Some(key) = path.strip_prefix("items/").or_else(|| path.strip_prefix("equipment/").map(|_| path.as_str())).and_then(|p| p.strip_suffix(".json")) {
@@ -257,6 +272,9 @@ impl Assets {
                     }
                     _ if name.starts_with("block/") => {
                         if let Some(t) = texture(&bytes, true) {
+                            if !budget.spend(t.levels[0].len() as u64 * 4) {
+                                break;
+                            }
                             assets.names.insert(q(name), assets.textures.len() as u32);
                             assets.textures.push(t);
                         }
@@ -268,16 +286,18 @@ impl Assets {
         if pack {
             for file in defs.iter().flat_map(font::sheets_of) {
                 let key = font::locate(&file, "textures");
-                if fonts.contains_key(&key) {
+                if own.contains(&key) {
                     continue;
                 }
                 let (ns, rest) = key.split_once(':').filter(|(ns, _)| !ns.contains('/')).unwrap_or(("minecraft", key.as_str()));
-                if let Ok(mut entry) = zip.by_name(&format!("assets/{ns}/{rest}"))
-                    && entry.size() <= MAX_ENTRY
-                {
-                    bytes.clear();
-                    if entry.read_to_end(&mut bytes).is_ok() {
-                        fonts.insert(key, vec![bytes.clone()]);
+                if let Ok(mut entry) = zip.by_name(&format!("assets/{ns}/{rest}")) {
+                    match budget.take(entry.size(), &mut entry, &mut bytes) {
+                        Ok(Taken::Read) if bounded::is_png(&bytes) => {
+                            own.insert(key.clone());
+                            fonts.entry(key).or_default().insert(0, std::mem::take(&mut bytes));
+                        }
+                        Ok(Taken::Spent) => break,
+                        _ => {}
                     }
                 }
             }
@@ -530,5 +550,91 @@ mod tests {
         let layered = Assets::from_layers(Cursor::new(base), &[path]).unwrap();
         let font = layered.font.as_ref().unwrap();
         assert_eq!((font.text_width("A"), font.text_width("\u{e000}"), font.text_width("B")), (9, 9, 9), "the game's glyphs stay and the pack's come with theirs");
+    }
+
+    fn half8() -> Vec<u8> {
+        let mut out = Cursor::new(Vec::new());
+        image::DynamicImage::ImageRgba8(image::RgbaImage::from_fn(8, 8, |x, _| image::Rgba(if x < 4 { [9, 9, 9, 255] } else { [0; 4] }))).write_to(&mut out, image::ImageFormat::Png).unwrap();
+        out.into_inner()
+    }
+
+    fn wide(w: u32) -> Vec<u8> {
+        let mut out = Cursor::new(Vec::new());
+        image::DynamicImage::ImageRgba8(image::RgbaImage::new(w, 1)).write_to(&mut out, image::ImageFormat::Png).unwrap();
+        out.into_inner()
+    }
+
+    fn padded(size: usize) -> Vec<u8> {
+        let mut bytes = png([1, 1, 1, 255]);
+        bytes.resize(size, 0);
+        bytes
+    }
+
+    #[test]
+    fn a_pack_entry_that_declares_more_than_the_cap_is_skipped_whatever_it_is() {
+        let dir = tempfile::tempdir().unwrap();
+        let bomb = vec![0u8; (bounded::MAX_ENTRY + 1) as usize];
+        let path = pack(dir.path(), "bomb.zip", &[
+            ("assets/myns/textures/entity/bomb.png.mcmeta", bomb),
+            ("assets/myns/textures/entity/bomb.png", padded(bounded::MAX_ENTRY as usize + 1)),
+            ("assets/myns/items/ok.json", br#"{"model":{"type":"minecraft:model","model":"myns:item/ok"}}"#.to_vec()),
+        ]);
+        let assets = Assets::from_layers(Cursor::new(jar()), &[path]).unwrap();
+        assert!(assets.data("myns:entity/bomb.mcmeta").is_none() && assets.sheet("myns:entity/bomb").is_none());
+        assert!(assets.data("myns:ok").is_some(), "the entries around it still count");
+    }
+
+    #[test]
+    fn a_pack_with_many_entries_is_read_until_its_budget_is_spent() {
+        let dir = tempfile::tempdir().unwrap();
+        let names: Vec<String> = (0..40).map(|i| format!("assets/myns/textures/entity/e{i:02}.png")).collect();
+        let mut entries: Vec<(&str, Vec<u8>)> = names.iter().map(|n| (n.as_str(), padded(4 << 20))).collect();
+        entries.push(("assets/myns/textures/block/late.png", png([4, 4, 4, 255])));
+        let path = pack(dir.path(), "many.zip", &entries);
+        let assets = Assets::from_layers(Cursor::new(jar()), &[path]).unwrap();
+        assert_eq!(assets.pngs.keys().filter(|k| k.starts_with("myns:")).count(), 24);
+        assert!(assets.pngs.contains_key("myns:entity/e23") && !assets.pngs.contains_key("myns:entity/e24"));
+        assert!(assets.texture_id("myns:block/late").is_none(), "nothing after the budget is read");
+        assert_eq!(first_pixel(&assets, "block/stone"), [255, 0, 0, 255], "the game's art is not under the pack's budget");
+    }
+
+    #[test]
+    fn pictures_above_the_size_limit_and_files_that_are_not_pictures_are_dropped() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = pack(dir.path(), "big.zip", &[
+            ("assets/myns/textures/block/wide.png", wide(5000)),
+            ("assets/myns/textures/block/fine.png", png([3, 3, 3, 255])),
+            ("assets/myns/textures/entity/wide.png", wide(5000)),
+            ("assets/myns/textures/entity/fake.png", b"GIF89a".to_vec()),
+        ]);
+        let assets = Assets::from_layers(Cursor::new(jar()), &[path]).unwrap();
+        assert!(assets.texture_id("myns:block/wide").is_none());
+        assert!(assets.texture_id("myns:block/fine").is_some());
+        assert!(assets.sheet("myns:entity/wide").is_none());
+        assert!(!assets.pngs.contains_key("myns:entity/fake"));
+    }
+
+    #[test]
+    fn a_later_pack_wins_a_font_sheet_that_lies_outside_font() {
+        let base = zip(&[
+            ("assets/minecraft/blockstates/stone.json", br#"{}"#.to_vec()),
+            ("assets/minecraft/textures/block/stone.png", png([255, 0, 0, 255])),
+            ("assets/minecraft/font/default.json", br#"{"providers":[{"type":"bitmap","file":"minecraft:font/ascii.png","ascent":7,"height":8,"chars":["A"]}]}"#.to_vec()),
+            ("assets/minecraft/textures/font/ascii.png", solid8([255, 255, 255, 255])),
+        ]);
+        let dir = tempfile::tempdir().unwrap();
+        let first = pack(dir.path(), "a.zip", &[
+            ("assets/minecraft/font/default.json", br#"{"providers":[{"type":"bitmap","file":"myns:gui/glyph.png","ascent":7,"height":8,"chars":["\ue000"]}]}"#.to_vec()),
+            ("assets/myns/textures/gui/glyph.png", solid8([1, 2, 3, 255])),
+        ]);
+        let second = pack(dir.path(), "b.zip", &[
+            ("assets/minecraft/font/default.json", br#"{"providers":[{"type":"bitmap","file":"myns:gui/glyph.png","ascent":7,"height":8,"chars":["\ue001"]}]}"#.to_vec()),
+            ("assets/myns/textures/gui/glyph.png", half8()),
+        ]);
+        let one = Assets::from_layers(Cursor::new(base.clone()), std::slice::from_ref(&first)).unwrap();
+        assert_eq!(one.font.as_ref().unwrap().text_width("\u{e000}"), 9);
+        let both = Assets::from_layers(Cursor::new(base), &[first, second]).unwrap();
+        let font = both.font.as_ref().unwrap();
+        assert_eq!((font.text_width("\u{e000}"), font.text_width("\u{e001}")), (5, 5), "both glyphs are cut from the later pack's sheet");
     }
 }
