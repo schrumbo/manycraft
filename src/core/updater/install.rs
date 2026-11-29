@@ -633,9 +633,10 @@ pub fn on_exit(current: &str, prereleases: bool, back: bool, relaunch: bool, lau
 
 static HELD: std::sync::Mutex<Option<crate::core::lock::Guard>> = std::sync::Mutex::new(None);
 
-/// Whether a helper is installing or going back right now, or a Manycraft is about to hand over to one.
-pub fn installing() -> bool {
-    matches!(crate::core::lock::try_shared(&super::dir().join(RUNNING)), Ok(None))
+/// Keeps any helper from starting to install or go back while the guard lives; `None` while one does, or while a
+/// Manycraft is about to hand over to one.
+pub fn hold_off() -> Result<Option<crate::core::lock::Guard>> {
+    crate::core::lock::try_shared(&super::dir().join(RUNNING))
 }
 
 /// Marks this process as a running Manycraft, so a helper never installs under another one.

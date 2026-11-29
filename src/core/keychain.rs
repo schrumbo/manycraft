@@ -43,7 +43,7 @@ pub fn unpool() -> Result<()> {
 }
 
 /// Uses the shared item again after [`unpool`]: the next read of each secret moves it in from its own item, where an
-/// older version may have refreshed it. Nothing to do when nothing was handed back.
+/// older version may have refreshed it. A shared item filled meanwhile by a version that never hands back stays and wins.
 pub fn resume() -> Result<()> {
     if !pooled() {
         return Ok(());
@@ -141,10 +141,6 @@ impl<S: Shelf> Pool<S> {
 
     fn resume(&self) -> Result<()> {
         let _turn = self.turn()?;
-        if !self.handed_back()? {
-            return Ok(());
-        }
-        self.shelf.delete(POOL)?;
         self.shelf.delete(HANDED_BACK)
     }
 
@@ -345,13 +341,23 @@ mod tests {
         p.set("a.session", "s2").unwrap();
         assert!(!s.items.borrow().contains_key(POOL), "a Manycraft still running after the hand back never fills the shared item again");
         assert_eq!(s.items.borrow()["a.session"], "s2");
-        s.items.borrow_mut().insert(POOL.into(), r#"{"a":"stale"}"#.into());
         p.resume().unwrap();
         p.resume().unwrap();
         assert_eq!(p.get("a").unwrap().as_deref(), Some("refreshed by the older version"));
         assert_eq!(p.get("phone-ntfy").unwrap().as_deref(), Some("n"));
         assert_eq!(shared(&s)["a"], "refreshed by the older version");
         assert!(!s.items.borrow().contains_key(HANDED_BACK));
+    }
+
+    #[test]
+    fn a_shared_item_filled_by_a_version_that_never_hands_back_survives_coming_back() {
+        let s = store(&[]);
+        let p = pool(&s);
+        p.set("a", "1").unwrap();
+        p.unpool().unwrap();
+        s.items.borrow_mut().insert(POOL.into(), r#"{"a":"2","new":"3"}"#.into());
+        p.resume().unwrap();
+        assert_eq!((p.get("a").unwrap().as_deref(), p.get("new").unwrap().as_deref()), (Some("2"), Some("3")));
     }
 
     #[test]

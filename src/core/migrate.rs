@@ -39,9 +39,11 @@ pub fn run() -> Report {
         return Report::default();
     }
     let root = paths::data_dir();
-    if super::updater::install::installing() {
-        return Report::default();
-    }
+    let _quiet = match super::updater::install::hold_off() {
+        Ok(Some(guard)) => Some(guard),
+        Ok(None) => return Report::default(),
+        Err(_) => None,
+    };
     let mut restored = super::rollback::restore(&root);
     if let Err(e) = super::keychain::resume() {
         restored.push(format!("{e:#}"));
