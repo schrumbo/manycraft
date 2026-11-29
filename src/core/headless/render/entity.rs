@@ -73,6 +73,16 @@ impl Profile {
     }
 }
 
+/// What a stack carries that picks its model: the `item_model` component and the lists of `custom_model_data`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Pick {
+    /// The item definition to show instead of the item's own (`ns:name`).
+    pub model: Option<String>,
+    pub floats: Vec<f32>,
+    pub flags: Vec<bool>,
+    pub strings: Vec<String>,
+}
+
 /// An item stack as a picture shows it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Item {
@@ -89,6 +99,7 @@ pub struct Item {
     pub profile: Option<Profile>,
     /// The id of a filled map's picture.
     pub map: Option<i32>,
+    pub pick: Pick,
 }
 
 /// Indices into [`Entity::equipment`].

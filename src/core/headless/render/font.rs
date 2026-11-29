@@ -12,6 +12,8 @@ use crate::core::chat_text::Run;
 pub const LINE: i32 = 9;
 
 const MAX_INCLUDE: usize = 8;
+const MAX_SHEETS: usize = 128;
+const MAX_SHEET_BYTES: u64 = 64 << 20;
 
 struct Glyph {
     sheet: usize,
@@ -31,18 +33,34 @@ pub struct Font {
     spaces: HashMap<char, f32>,
 }
 
-fn strip(id: &str) -> &str {
-    id.strip_prefix("minecraft:").unwrap_or(id)
+/// Where the asset `id` (`ns:rest`, plain for the game's own) lies below `dir`, as the loaders key files: `dir/rest` or `ns:dir/rest`.
+pub(super) fn locate(id: &str, dir: &str) -> String {
+    match id.split_once(':') {
+        Some((ns, rest)) if ns != "minecraft" => format!("{ns}:{dir}/{rest}"),
+        Some((_, rest)) => format!("{dir}/{rest}"),
+        None => format!("{dir}/{id}"),
+    }
+}
+
+/// The picture files the bitmap providers of font definition `def` name, as ids.
+pub(super) fn sheets_of(def: &Value) -> Vec<String> {
+    let list = def.get("providers").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+    list.iter().filter(|p| p.get("type").and_then(Value::as_str) == Some("bitmap")).filter_map(|p| p.get("file")?.as_str().map(str::to_owned)).collect()
 }
 
 impl Font {
-    /// Reads the default font; `read` returns the bytes of a file below `assets/minecraft/`.
-    pub fn load(mut read: impl FnMut(&str) -> Option<Vec<u8>>) -> Option<Font> {
+    /// Reads the default font; `read` returns the versions of a file below `assets/minecraft/` (or `ns:path`), the one of the
+    /// pack on top first. Packs add their providers in front of the game's, as the game merges font definitions.
+    pub fn load(mut read: impl FnMut(&str) -> Vec<Vec<u8>>) -> Option<Font> {
         let mut font = Font { sheets: Vec::new(), glyphs: HashMap::new(), spaces: HashMap::new() };
         let mut providers = Vec::new();
-        let root: Value = serde_json::from_slice(&read("font/default.json")?).ok()?;
-        font.collect(&root, &mut read, &mut providers, 0);
+        for bytes in read("font/default.json") {
+            if let Ok(root) = serde_json::from_slice::<Value>(&bytes) {
+                font.collect(&root, &mut read, &mut providers, 0);
+            }
+        }
         let mut loaded: HashMap<String, usize> = HashMap::new();
+        let mut decoded = 0u64;
         for p in providers {
             match p.get("type").and_then(Value::as_str) {
                 Some("space") => {
@@ -56,14 +74,21 @@ impl Font {
                 }
                 Some("bitmap") => {
                     let Some(file) = p.get("file").and_then(Value::as_str) else { continue };
-                    let file = strip(file).replacen(':', "/", 1);
-                    let path = format!("textures/{file}");
+                    let path = locate(file, "textures");
                     let sheet = match loaded.get(&path) {
                         Some(i) => *i,
                         None => {
-                            let Some(bytes) = read(&path) else { continue };
-                            let Ok(img) = image::load_from_memory_with_format(&bytes, image::ImageFormat::Png) else { continue };
-                            font.sheets.push(img.into_rgba8());
+                            let Some(bytes) = read(&path).into_iter().next() else { continue };
+                            if font.sheets.len() >= MAX_SHEETS {
+                                continue;
+                            }
+                            let Some(img) = super::bounded::decode(&bytes) else { continue };
+                            let size = u64::from(img.width()) * u64::from(img.height()) * 4;
+                            if decoded + size > MAX_SHEET_BYTES {
+                                continue;
+                            }
+                            decoded += size;
+                            font.sheets.push(img);
                             loaded.insert(path, font.sheets.len() - 1);
                             font.sheets.len() - 1
                         }
@@ -76,7 +101,7 @@ impl Font {
         (!font.glyphs.is_empty()).then_some(font)
     }
 
-    fn collect(&self, def: &Value, read: &mut impl FnMut(&str) -> Option<Vec<u8>>, out: &mut Vec<Value>, depth: usize) {
+    fn collect(&self, def: &Value, read: &mut impl FnMut(&str) -> Vec<Vec<u8>>, out: &mut Vec<Value>, depth: usize) {
         let Some(list) = def.get("providers").and_then(Value::as_array) else { return };
         for p in list {
             if p.get("type").and_then(Value::as_str) == Some("reference") {
@@ -84,8 +109,10 @@ impl Font {
                     continue;
                 }
                 let Some(id) = p.get("id").and_then(Value::as_str) else { continue };
-                if let Some(inner) = read(&format!("font/{}.json", strip(id))).and_then(|b| serde_json::from_slice::<Value>(&b).ok()) {
-                    self.collect(&inner, read, out, depth + 1);
+                for bytes in read(&(locate(id, "font") + ".json")) {
+                    if let Ok(inner) = serde_json::from_slice::<Value>(&bytes) {
+                        self.collect(&inner, read, out, depth + 1);
+                    }
                 }
             } else {
                 out.push(p.clone());
@@ -327,4 +354,31 @@ pub fn blend(dst: &mut Rgba<u8>, src: [u8; 4]) {
         dst.0[c] = ((u32::from(src[c]) * a * 255 + u32::from(dst.0[c]) * below + out / 2) / out) as u8;
     }
     dst.0[3] = ((out + 127) / 255).min(255) as u8;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sheet(side: u32) -> Vec<u8> {
+        let mut out = std::io::Cursor::new(Vec::new());
+        image::DynamicImage::ImageRgba8(RgbaImage::new(side, side)).write_to(&mut out, image::ImageFormat::Png).unwrap();
+        out.into_inner()
+    }
+
+    #[test]
+    fn sheets_stop_loading_when_their_decoded_size_reaches_the_cap() {
+        let letters = ["a", "b", "c", "d", "e", "f"];
+        let providers: Vec<String> = letters.iter().map(|l| format!(r#"{{"type":"bitmap","file":"minecraft:font/{l}.png","ascent":7,"height":8,"chars":["{l}"]}}"#)).collect();
+        let default = format!(r#"{{"providers":[{}]}}"#, providers.join(","));
+        let big = sheet(2048);
+        let font = Font::load(|p| match p {
+            "font/default.json" => vec![default.clone().into_bytes()],
+            _ if p.starts_with("textures/font/") => vec![big.clone()],
+            _ => Vec::new(),
+        })
+        .unwrap();
+        let widths: Vec<f32> = letters.iter().map(|l| font.text_width(l) as f32).collect();
+        assert_eq!(widths, [1.0, 1.0, 1.0, 1.0, 6.0, 6.0], "four 16 MB sheets fit in the cap, the rest are left out");
+    }
 }

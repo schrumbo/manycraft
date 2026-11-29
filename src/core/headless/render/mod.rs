@@ -9,6 +9,7 @@ mod anvil;
 mod assets;
 mod actor;
 mod block;
+mod bounded;
 mod entity;
 mod environment;
 mod figure;
@@ -16,6 +17,7 @@ mod font;
 pub mod hud;
 mod item;
 mod label;
+mod layers;
 mod skins;
 pub mod skull;
 mod light;
@@ -29,10 +31,10 @@ mod states;
 
 use serde_json::Value;
 
-pub use self::assets::{Assets, shared};
+pub use self::assets::{Assets, layered, shared};
 pub use self::environment::{Cardinal, Environment, Skybox};
 pub use self::skins::texture_hash;
-pub use self::entity::{Data, Display, DisplayKind, Entities, Entity, Hand, Item, MapPicture, Nobody, Pose, Profile, Skin, Text, slot};
+pub use self::entity::{Data, Display, DisplayKind, Entities, Entity, Hand, Item, MapPicture, Nobody, Pick, Pose, Profile, Skin, Text, slot};
 use self::hud::Parts;
 use self::light::Lightmap;
 use self::raster::{Fog, Later, Target};
@@ -405,7 +407,7 @@ mod tests {
     }
 
     fn item(id: &str) -> Item {
-        Item { id: Box::leak(format!("minecraft:{id}").into_boxed_str()), count: 1, glint: false, dye: None, trim: None, profile: None, map: None }
+        Item { id: Box::leak(format!("minecraft:{id}").into_boxed_str()), count: 1, glint: false, dye: None, trim: None, profile: None, map: None, pick: Pick::default() }
     }
 
     /// An entity from `kind x y z yaw [key=value …]`, the scene format the comparison shots share with the server

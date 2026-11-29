@@ -9,7 +9,7 @@ use uuid::Uuid;
 use crate::app::event::Event as AppEvent;
 use crate::app::model::Model;
 use crate::core::account::AccountKind;
-use crate::core::batch::{Background, Batch, RunMode, Unattended};
+use crate::core::batch::{Background, Batch, Packs, RunMode, Unattended};
 use crate::core::companion;
 use crate::core::i18n::{tr, trf};
 use crate::core::instance::{Instance, Loader};
@@ -747,6 +747,9 @@ impl Component for BatchSheet {
             flowing.push(unattended::screenshots_line(flow.unattended, &lock).into_element());
         }
         flowing.push(unattended::packs_line(flow.unattended, running, &lock).into_element());
+        if u.mode == RunMode::Connection && u.packs == Packs::Accept {
+            flowing.push(unattended::pack_art_line(flow.unattended, &lock).into_element());
+        }
         if u.mode == RunMode::Connection {
             flowing.push(unattended::respawn_line(flow.unattended, &lock).into_element());
         }

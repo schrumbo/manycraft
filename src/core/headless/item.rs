@@ -4,7 +4,7 @@
 use anyhow::{Result, bail, ensure};
 use serde_json::Value;
 
-use super::render::{self, Profile, hud, texture_hash};
+use super::render::{self, Pick, Profile, hud, texture_hash};
 use super::text::{self, Line};
 use super::v777::{ITEMS, component, consume_effect};
 use super::wire::In;
@@ -24,6 +24,7 @@ pub struct Stack {
     pub glint: bool,
     pub map: Option<i32>,
     pub dye: Option<u32>,
+    pub pick: Pick,
     /// Damage taken, and the damage it survives when the stack sets its own (`Some(0)`: it cannot break).
     pub damage: i32,
     pub max_damage: Option<i32>,
@@ -41,6 +42,7 @@ struct View {
     glint: Option<bool>,
     map: Option<i32>,
     dye: Option<u32>,
+    pick: Pick,
     damage: i32,
     max_damage: Option<i32>,
     unbreakable: bool,
@@ -60,7 +62,7 @@ pub fn icon(id: &str, dye: Option<u32>, glint: bool, profile: Option<&Profile>, 
     }
     let Some(id) = ITEMS.iter().map(|(id, ..)| *id).find(|known| *known == id) else { return Ok(None) };
     let art = hud::shared()?;
-    let stack = hud::Stack { id, count: 1, glint, damage: 0, max_damage: 0, dye };
+    let stack = hud::Stack { id, count: 1, glint, damage: 0, max_damage: 0, dye, pick: Pick::default() };
     Ok(Some(hud::item_icon(&art, &stack, px)))
 }
 
@@ -72,7 +74,7 @@ pub fn stack(r: &mut In) -> Result<Option<Stack>> {
     }
     let item = r.varint()?;
     let view = patch(r, 0)?;
-    Ok(Some(Stack { item, count, name: view.name.or(view.item_name), lore: view.lore, glint: view.glint.unwrap_or(view.enchanted), map: view.map, dye: view.dye, damage: view.damage, max_damage: if view.unbreakable { Some(0) } else { view.max_damage }, profile: view.profile }))
+    Ok(Some(Stack { item, count, name: view.name.or(view.item_name), lore: view.lore, glint: view.glint.unwrap_or(view.enchanted), map: view.map, dye: view.dye, pick: view.pick, damage: view.damage, max_damage: if view.unbreakable { Some(0) } else { view.max_damage }, profile: view.profile }))
 }
 
 /// Reads a list of optional item stacks (VarInt length), at most `max` of them.
@@ -123,6 +125,13 @@ fn read(r: &mut In, id: i32, depth: usize, view: &mut View) -> Result<()> {
         component::MAX_DAMAGE => view.max_damage = Some(r.varint()?),
         component::UNBREAKABLE => view.unbreakable = true,
         component::PROFILE => view.profile = profile(r)?,
+        component::ITEM_MODEL => view.pick.model = Some(r.string()?),
+        component::CUSTOM_MODEL_DATA => {
+            view.pick.floats = listed(r, |r| r.f32())?;
+            view.pick.flags = listed(r, |r| r.bool())?;
+            view.pick.strings = listed(r, |r| r.string())?;
+            each(r, int)?;
+        }
         _ => {
             if !plain(r, id)? {
                 structured(r, id, depth)?;
@@ -416,6 +425,10 @@ fn floats(r: &mut In, n: usize) -> Result<()> {
         float(r)?;
     }
     Ok(())
+}
+
+fn listed<T>(r: &mut In, mut one: impl FnMut(&mut In) -> Result<T>) -> Result<Vec<T>> {
+    (0..r.list()?).map(|_| one(r)).collect()
 }
 
 fn each(r: &mut In, mut one: impl FnMut(&mut In) -> Result<()>) -> Result<()> {
@@ -830,7 +843,7 @@ mod tests {
             }),
         ];
         let s = decode(&item(2, 9, &comps, &[]));
-        assert_eq!(s, Stack { item: 9, count: 2, name: Some(line("Hi")), lore: vec![line("a"), line("b")], glint: true, map: Some(12), dye: None, damage: 0, max_damage: None, profile: None });
+        assert_eq!(s, Stack { item: 9, count: 2, name: Some(line("Hi")), lore: vec![line("a"), line("b")], glint: true, map: Some(12), dye: None, pick: Pick::default(), damage: 0, max_damage: None, profile: None });
     }
 
     #[test]
@@ -1166,6 +1179,24 @@ mod tests {
             o.f32(7.0).f32(256.0).varint(1);
             nbt_text(o, "Horn");
         });
+    }
+
+    #[test]
+    fn a_stack_keeps_its_item_model_and_custom_model_data() {
+        let comps = [
+            comp(component::ITEM_MODEL, |o| {
+                o.string("myns:blade");
+            }),
+            comp(component::CUSTOM_MODEL_DATA, |o| {
+                o.varint(2).f32(1.5).f32(2.5);
+                o.varint(1).bool(true);
+                o.varint(1).string("tag");
+                o.varint(1).i32(-1);
+            }),
+        ];
+        let s = decode(&item(1, 3, &comps, &[]));
+        assert_eq!(s.pick, Pick { model: Some("myns:blade".into()), floats: vec![1.5, 2.5], flags: vec![true], strings: vec!["tag".into()] });
+        assert_eq!(decode(&item(1, 3, &[], &[])).pick, Pick::default());
     }
 
     #[test]

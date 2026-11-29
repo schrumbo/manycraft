@@ -7,7 +7,7 @@ use std::sync::Arc;
 use serde_json::Value;
 
 use super::assets::{Assets, Texture, Transparency};
-use super::entity::{Item, Profile, Skin};
+use super::entity::{Item, Pick, Profile, Skin};
 use super::figure::{Affine, Paint, Painter, Sheet};
 use super::model::{self, Variant};
 use super::skull;
@@ -114,19 +114,70 @@ fn tint(spec: &Value, item: &Item) -> [f32; 3] {
     }
 }
 
-/// Follows an item definition to the model it shows by default, with its tints.
-fn pick<'a>(def: &'a Value, depth: usize) -> Option<(&'a str, Option<&'a Vec<Value>>)> {
+fn watches_custom_model_data(def: &Value) -> bool {
+    def.get("property").and_then(Value::as_str).map(strip) == Some("custom_model_data")
+}
+
+fn slot(def: &Value) -> usize {
+    def.get("index").and_then(Value::as_u64).map_or(0, |i| i as usize)
+}
+
+/// The branch of a `condition` node that the stack's `custom_model_data` flags pick; every other property reads as false.
+pub(super) fn condition_branch<'a>(def: &'a Value, with: &Pick) -> Option<&'a Value> {
+    let on = watches_custom_model_data(def) && with.flags.get(slot(def)).copied().unwrap_or(false);
+    def.get(if on { "on_true" } else { "on_false" })
+}
+
+/// The model node of the `range_dispatch` entry the stack's `custom_model_data` number reaches, if the node reads that.
+pub(super) fn dispatch_entry<'a>(def: &'a Value, with: &Pick) -> Option<&'a Value> {
+    if !watches_custom_model_data(def) {
+        return None;
+    }
+    let value = with.floats.get(slot(def)).copied().unwrap_or(0.0) * def.get("scale").and_then(Value::as_f64).unwrap_or(1.0) as f32;
+    let at = |e: &Value| e.get("threshold").and_then(Value::as_f64).map(|t| t as f32);
+    let list = def.get("entries").and_then(Value::as_array)?;
+    list.iter().filter(|e| at(e).is_some_and(|t| t <= value)).max_by(|a, b| at(a).partial_cmp(&at(b)).unwrap_or(std::cmp::Ordering::Equal))?.get("model")
+}
+
+/// The model node of the `select` case the stack's `custom_model_data` string matches, if the node reads that.
+pub(super) fn select_case<'a>(def: &'a Value, with: &Pick) -> Option<&'a Value> {
+    if !watches_custom_model_data(def) {
+        return None;
+    }
+    let text = with.strings.get(slot(def))?;
+    let list = def.get("cases").and_then(Value::as_array)?;
+    list.iter()
+        .find(|c| match c.get("when") {
+            Some(Value::String(one)) => one == text,
+            Some(Value::Array(many)) => many.iter().any(|w| w.as_str() == Some(text)),
+            _ => false,
+        })?
+        .get("model")
+}
+
+/// Follows an item definition to the model it shows, with its tints: \`custom_model_data\` decides where a stack carries it,
+/// and anything else the game would decide from the stack takes the fallback or the plain case.
+fn pick<'a>(def: &'a Value, depth: usize, with: &Pick) -> Option<(&'a str, Option<&'a Vec<Value>>)> {
     if depth > MAX_DEPTH {
         return None;
     }
+    let next = |d: &'a Value| pick(d, depth + 1, with);
     match def.get("type").and_then(Value::as_str).map(strip)? {
         "model" => Some((def.get("model")?.as_str()?, def.get("tints").and_then(Value::as_array))),
-        "condition" => pick(def.get("on_false")?, depth + 1),
-        "select" | "range_dispatch" => def.get("fallback").and_then(|f| pick(f, depth + 1)).or_else(|| {
-            let list = def.get("cases").or_else(|| def.get("entries"))?.as_array()?;
-            list.iter().find_map(|c| pick(c.get("model")?, depth + 1))
-        }),
-        "composite" => def.get("models")?.as_array()?.iter().find_map(|m| pick(m, depth + 1)),
+        "condition" => next(condition_branch(def, with)?),
+        "range_dispatch" => {
+            if let Some(found) = dispatch_entry(def, with).and_then(next) {
+                return Some(found);
+            }
+            def.get("fallback").and_then(next).or_else(|| def.get("entries")?.as_array()?.iter().find_map(|c| next(c.get("model")?)))
+        }
+        "select" => {
+            if let Some(found) = select_case(def, with).and_then(next) {
+                return Some(found);
+            }
+            def.get("fallback").and_then(next).or_else(|| def.get("cases")?.as_array()?.iter().find_map(|c| next(c.get("model")?)))
+        }
+        "composite" => def.get("models")?.as_array()?.iter().find_map(next),
         "special" => def.get("base").and_then(Value::as_str).map(|b| (b, None)),
         _ => None,
     }
@@ -153,12 +204,11 @@ impl Model {
 
     /// The model `item` shows, or `None` for an item the jar does not know.
     pub fn of(assets: &Assets, item: &Item) -> Option<Self> {
-        let name = strip(item.id);
-        if name == "player_head" {
+        if strip(item.id) == "player_head" && item.pick.model.is_none() {
             return Self::head(assets, item.profile.as_ref());
         }
-        let def = assets.data(name)?.get("model")?;
-        let (path, tints) = pick(def, 0)?;
+        let def = item.pick.model.as_deref().and_then(|m| assets.data(strip(m))).or_else(|| assets.data(strip(item.id)))?.get("model")?;
+        let (path, tints) = pick(def, 0, &item.pick)?;
         let path = strip(path).to_string();
         let tints: Vec<[f32; 3]> = tints.map(|t| t.iter().map(|s| tint(s, item)).collect()).unwrap_or_default();
         let mut chain = Vec::new();
@@ -288,12 +338,51 @@ mod tests {
     #[test]
     fn item_definitions_fall_back_to_their_plain_model() {
         let def: Value = serde_json::json!({"type": "minecraft:condition", "on_false": {"type": "minecraft:model", "model": "minecraft:item/bow"}, "on_true": {"type": "minecraft:model", "model": "x"}});
-        assert_eq!(pick(&def, 0).map(|p| p.0), Some("minecraft:item/bow"));
+        assert_eq!(pick(&def, 0, &Pick::default()).map(|p| p.0), Some("minecraft:item/bow"));
         let select: Value = serde_json::json!({"type": "minecraft:select", "cases": [], "fallback": {"type": "minecraft:model", "model": "minecraft:item/leather_chestplate", "tints": [{"type": "minecraft:dye", "default": -6265536}]}});
-        let (path, tints) = pick(&select, 0).unwrap();
+        let (path, tints) = pick(&select, 0, &Pick::default()).unwrap();
         assert_eq!(path, "minecraft:item/leather_chestplate");
-        let item = Item { id: "leather_chestplate", count: 1, glint: false, dye: None, trim: None, profile: None, map: None };
+        let item = Item { id: "leather_chestplate", count: 1, glint: false, dye: None, trim: None, profile: None, map: None, pick: Pick::default() };
         assert_eq!(tint(&tints.unwrap()[0], &item), rgb(-6265536));
         assert_eq!(Context::from_id(8), Context::Fixed);
+    }
+
+    fn stick(pick: Pick) -> Item {
+        Item { id: "stick", count: 1, glint: false, dye: None, trim: None, profile: None, map: None, pick }
+    }
+
+    #[test]
+    fn custom_model_data_picks_from_dispatch_select_and_condition_and_the_rest_falls_back() {
+        let range: Value = serde_json::json!({"type": "minecraft:range_dispatch", "property": "minecraft:custom_model_data", "index": 1, "fallback": {"type": "minecraft:model", "model": "a"}, "entries": [{"threshold": 1, "model": {"type": "minecraft:model", "model": "one"}}, {"threshold": 3, "model": {"type": "minecraft:model", "model": "three"}}]});
+        let chosen = |floats: Vec<f32>| pick(&range, 0, &Pick { floats, ..Pick::default() }).map(|p| p.0);
+        assert_eq!(chosen(vec![0.0, 0.5]), Some("a"));
+        assert_eq!(chosen(vec![0.0, 1.0]), Some("one"));
+        assert_eq!(chosen(vec![0.0, 9.0]), Some("three"));
+        assert_eq!(chosen(vec![9.0]), Some("a"), "a missing number reads as zero");
+        let select: Value = serde_json::json!({"type": "minecraft:select", "property": "minecraft:custom_model_data", "fallback": {"type": "minecraft:model", "model": "plain"}, "cases": [{"when": "red", "model": {"type": "minecraft:model", "model": "r"}}, {"when": ["blue", "teal"], "model": {"type": "minecraft:model", "model": "b"}}]});
+        let by = |s: &str| pick(&select, 0, &Pick { strings: vec![s.into()], ..Pick::default() }).map(|p| p.0);
+        assert_eq!((by("red"), by("teal"), by("none")), (Some("r"), Some("b"), Some("plain")));
+        let condition: Value = serde_json::json!({"type": "minecraft:condition", "property": "minecraft:custom_model_data", "on_true": {"type": "minecraft:model", "model": "on"}, "on_false": {"type": "minecraft:model", "model": "off"}});
+        assert_eq!(pick(&condition, 0, &Pick { flags: vec![true], ..Pick::default() }).map(|p| p.0), Some("on"));
+        assert_eq!(pick(&condition, 0, &Pick::default()).map(|p| p.0), Some("off"));
+    }
+
+    #[test]
+    fn an_item_model_component_shows_the_definition_a_pack_brings_and_an_unknown_one_keeps_the_items_own() {
+        use super::super::assets::fixtures::{jar, png, zip};
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("p.zip");
+        std::fs::write(&path, zip(&[
+            ("assets/myns/items/blade.json", br#"{"model":{"type":"minecraft:model","model":"myns:item/blade"}}"#.to_vec()),
+            ("assets/myns/models/item/blade.json", br#"{"parent":"builtin/generated","textures":{"layer0":"myns:item/blade"}}"#.to_vec()),
+            ("assets/myns/textures/item/blade.png", png([5, 6, 7, 255])),
+        ])).unwrap();
+        let assets = Assets::from_layers(std::io::Cursor::new(jar()), &[path]).unwrap();
+        let plain = Model::of(&assets, &stick(Pick::default())).unwrap();
+        assert_eq!(plain.sheets[0].texture.levels[0][0], [1, 1, 1, 255]);
+        let blade = Model::of(&assets, &stick(Pick { model: Some("myns:blade".into()), ..Pick::default() })).unwrap();
+        assert_eq!(blade.sheets[0].texture.levels[0][0], [5, 6, 7, 255]);
+        let unknown = Model::of(&assets, &stick(Pick { model: Some("myns:nothing".into()), ..Pick::default() })).unwrap();
+        assert_eq!(unknown.sheets[0].texture.levels[0][0], [1, 1, 1, 255]);
     }
 }

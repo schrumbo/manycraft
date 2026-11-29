@@ -255,7 +255,7 @@ impl Sheet {
 
     /// A sheet from PNG bytes.
     pub fn png(bytes: &[u8]) -> Option<Self> {
-        let image = image::load_from_memory_with_format(bytes, image::ImageFormat::Png).ok()?.into_rgba8();
+        let image = super::bounded::decode(bytes)?;
         let (w, h) = image.dimensions();
         if w > 1024 || h > 1024 {
             return None;
