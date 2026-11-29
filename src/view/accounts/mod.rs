@@ -10,6 +10,7 @@ pub(crate) use work::take_out;
 use std::collections::BTreeSet;
 use std::time::Instant;
 
+use freya::elements::image::ImageHandle;
 use freya::prelude::*;
 use uuid::Uuid;
 
@@ -389,9 +390,14 @@ pub fn face(t: &Theme, store: Store, l: &Line, side: f32) -> Element {
 
 /// The skin face of account `id`, or its initial on its colour until the skin is there.
 pub fn head(t: &Theme, store: Store, id: Uuid, name: &str, color: u8, side: f32) -> Element {
+    chip(t, store.faces.read().get(&id).cloned(), name, color, side)
+}
+
+/// The skin face `face`, or the initial of `name` on its colour while the skin is missing.
+pub fn chip(t: &Theme, face: Option<ImageHandle>, name: &str, color: u8, side: f32) -> Element {
     let fill = t.identity(usize::from(color));
     let chip = rect().width(Size::px(side)).height(Size::px(side)).corner_radius(t.shape.small).background(fill).center().overflow(Overflow::Clip);
-    match store.faces.read().get(&id).cloned() {
+    match face {
         Some(handle) => chip.padding(side / 12.).child(image(handle).width(Size::fill()).height(Size::fill()).corner_radius(t.shape.small / 2.)).into_element(),
         None => chip.child(label().text(name.chars().next().map(|c| c.to_uppercase().collect::<String>()).unwrap_or_default()).font_size(side * 0.5).font_weight(FontWeight::BOLD).color(t.ink_on(fill))).into_element(),
     }

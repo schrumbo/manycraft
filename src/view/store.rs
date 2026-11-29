@@ -15,9 +15,9 @@ use uuid::Uuid;
 use super::kit::{after, sheet, toast};
 use super::signals::Signal;
 use super::stills::Stills;
-use super::tray::{Pick, Tray};
+use super::tray::{Anchor, Pick, Tray};
 use super::ui::{Filter, Page, Show, Ui};
-use super::{alert, native};
+use super::{alert, native, popup};
 use crate::app::effect::{Effect, Redraw};
 use crate::app::event::Event;
 use crate::app::model::{Model, Phase};
@@ -28,6 +28,7 @@ use crate::runner::{self, Pixels, Runtime, Update};
 use crate::ui::route::{self, Route};
 
 const COALESCE: Duration = Duration::from_millis(40);
+const POPUP_TOGGLE: Duration = Duration::from_millis(300);
 
 /// An RGBA frame on its way from the fleet threads to the UI thread.
 pub struct Raw {
@@ -74,6 +75,10 @@ struct Side {
     picks: Option<async_channel::Receiver<Pick>>,
     watchers: HashMap<String, Vec<State<Option<ImageHandle>>>>,
     explaining: Option<sheet::Sheet>,
+    /// The tray popup, and when the last one closed.
+    popup: popup::Slot<freya::winit::window::WindowId>,
+    popup_closed: Option<std::time::Instant>,
+    theme: Option<State<Rc<super::theme::Theme>>>,
     outbox: Option<phone::Outbox>,
     /// The games each shown notification was about, by tag.
     notified: HashMap<String, Vec<String>>,
@@ -185,14 +190,16 @@ impl Store {
         if let Some(picks) = self.side().borrow_mut().picks.take() {
             spawn(async move {
                 while let Ok(pick) = picks.recv().await {
+                    if matches!(pick, Pick::Click(_)) && self.side().borrow().popup.opening() {
+                        continue;
+                    }
+                    self.close_popup();
                     match pick {
-                        Pick::Open => {
-                            self.unstow();
-                            let mut page = self.ui.page;
-                            page.set(Page::Start);
-                        }
+                        Pick::Open => self.reopen(),
                         Pick::QuitAll => self.dispatch(Event::QuitChosen { keep: false }),
                         Pick::Quit => self.dispatch(Event::Quit),
+                        Pick::Click(anchor) => self.clicked_icon(anchor),
+                        Pick::Dismiss => {}
                     }
                 }
             });
@@ -200,7 +207,6 @@ impl Store {
         spawn(async move {
             while let Ok(told) = told.recv().await {
                 match told {
-                    native::Told::Close if cfg!(target_os = "macos") => native::hide(),
                     native::Told::Close => self.dispatch(Event::CloseWindow),
                     native::Told::Activated if self.model.peek().playing.is_some() => self.dispatch(Event::ShowGrid),
                     native::Told::Activated => {}
@@ -591,6 +597,9 @@ impl Store {
     fn signal(self, signal: Signal) {
         match signal {
             Signal::Hidden(hidden) => self.side().borrow_mut().hidden = hidden,
+            Signal::Minimized if !native::put_away() && !cfg!(target_os = "macos") => self.minimize(),
+            Signal::Minimized => {}
+            Signal::PopupLost => self.close_popup(),
             Signal::Focused(focused) => {
                 toast::window_focused(focused);
                 {
@@ -602,6 +611,7 @@ impl Store {
                     }
                 }
                 if focused {
+                    native::in_front();
                     self.unstow_quietly();
                     if cfg!(target_os = "windows") && self.model.peek().playing.is_some() {
                         self.dispatch(Event::ShowGrid);
@@ -703,6 +713,74 @@ impl Store {
                 self.dispatch(Event::Memory(memory));
             }
         });
+    }
+
+    fn reopen(self) {
+        self.unstow();
+        let mut page = self.ui.page;
+        page.set(Page::Start);
+    }
+
+    /// A click on the tray icon: the card of the online connection-only accounts when any run, else the window.
+    fn clicked_icon(self, anchor: Anchor) {
+        let just_closed = self.side().borrow().popup_closed.is_some_and(|at| at.elapsed() < POPUP_TOGGLE);
+        if just_closed {
+            return;
+        }
+        let rows = popup::roster(&self.model.peek(), &self.faces.peek());
+        if rows.is_empty() {
+            return self.reopen();
+        }
+        let scale = *super::OS_SCALE.lock().unwrap_or_else(|e| e.into_inner());
+        let (picks, theme) = {
+            let side = self.side();
+            let side = side.borrow();
+            (side.tray.as_ref().filter(|t| t.shown()).map(Tray::picks), side.theme.map(|t| t.peek().clone()))
+        };
+        let (Some(picks), Some(theme)) = (picks, theme) else { return };
+        if !self.side().borrow_mut().popup.begin() {
+            return;
+        }
+        spawn(async move {
+            let screen = popup::screen(anchor, scale).await;
+            let id = popup::open(popup::config(rows, anchor, screen, theme, picks)).await;
+            let orphan = self.side().borrow_mut().popup.opened(id);
+            if let Some(orphan) = orphan {
+                Platform::get().close_window(orphan);
+            }
+        });
+    }
+
+    /// Lends the manager window's theme to the cards that open beside it.
+    pub fn lend_theme(self, theme: State<Rc<super::theme::Theme>>) {
+        self.side().borrow_mut().theme = Some(theme);
+    }
+
+    fn close_popup(self) {
+        let id = {
+            let side = self.side();
+            let mut side = side.borrow_mut();
+            let (id, was) = side.popup.close();
+            if was {
+                side.popup_closed = Some(std::time::Instant::now());
+            }
+            id
+        };
+        if let Some(id) = id {
+            Platform::get().close_window(id);
+        }
+    }
+
+    /// Minimizing goes to the notification area instead of the taskbar, a driven window only notes it, and on macOS it
+    /// goes to the Dock as everywhere there.
+    pub fn minimize(self) {
+        if cfg!(target_os = "macos") {
+            return super::native::frame::minimize();
+        }
+        if drive::fenced("minimize", "main window") {
+            return;
+        }
+        self.dispatch(Event::Minimized);
     }
 
     fn stow(self) {

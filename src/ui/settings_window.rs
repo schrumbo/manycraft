@@ -732,7 +732,7 @@ impl Render for SettingsView {
             vec![
                 self.toggle("set-reconnect", tr("Automatisch neu verbinden"), tr("Geht nach einem Verbindungsabbruch wieder auf den Server."), s.reconnect.enabled, |st, on| st.reconnect.enabled = on, &t, cx),
                 self.attempts("set-reconnect-attempts", tr("Versuche beim Verbinden"), s.reconnect.max_attempts, s.reconnect.enabled, |st, n| st.reconnect.max_attempts = n, &t, cx),
-                self.toggle("set-restart", tr("Nach einem Absturz neu starten"), tr("Startet eine Instanz, deren Spiel unerwartet beendet wurde."), s.crash_restart.enabled, |st, on| st.crash_restart.enabled = on, &t, cx),
+                self.toggle("set-restart", tr("Nach einem Absturz neu starten"), tr("Startet ein Konto ohne Spielfenster neu, dessen Verbindung unerwartet beendet wurde."), s.crash_restart.enabled, |st, on| st.crash_restart.enabled = on, &t, cx),
                 self.attempts("set-restart-attempts", tr("Versuche beim Neustart"), s.crash_restart.max_attempts, s.crash_restart.enabled, |st, n| st.crash_restart.max_attempts = n, &t, cx),
             ],
             Some(tr("Nach den letzten Versuchen zeigt die Kachel, dass der Account dich braucht. Gesperrte Accounts verbinden sich nie von selbst neu.")),

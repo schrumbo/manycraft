@@ -220,6 +220,7 @@ pub fn reduce(model: &mut Model, env: &Env, event: Event) -> Vec<Effect> {
         Event::Usage(readings) => usage::read(model, env, readings, &mut out),
         Event::TellGames => games::tell_games(model, env, &mut out),
         Event::CloseWindow => quit::close_window(model, env.settings.tray_explained, &mut out),
+        Event::Minimized => quit::minimized(&mut out),
         Event::TrayExplained => {
             out.push(Effect::RememberTrayExplained);
             quit::close_window(model, true, &mut out);

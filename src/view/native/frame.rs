@@ -169,7 +169,7 @@ fn with_window(f: impl FnOnce(&mut freya::winit::window::Window) + 'static) {
     platform.with_window(Platform::window_id(), f);
 }
 
-/// Minimizes the window; a driven window only notes it.
+/// Minimizes the window to the Dock or taskbar; a driven window only notes it.
 pub fn minimize() {
     if drive::fenced("minimize", "main window") {
         return;

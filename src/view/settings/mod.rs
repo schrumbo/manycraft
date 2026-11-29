@@ -261,7 +261,7 @@ impl Component for SettingsPage {
                 if s.reconnect.enabled {
                     rows.push(attempts(p, "settings.reconnect.attempts", tr("Versuche beim Verbinden"), s.reconnect.max_attempts, |s, n| s.reconnect.max_attempts = n));
                 }
-                rows.push(toggle(p, "settings.restart", tr("Nach einem Absturz neu starten"), tr("Startet eine Instanz, deren Spiel unerwartet beendet wurde."), s.crash_restart.enabled, |s, on| s.crash_restart.enabled = on));
+                rows.push(toggle(p, "settings.restart", tr("Nach einem Absturz neu starten"), tr("Startet ein Konto ohne Spielfenster neu, dessen Verbindung unerwartet beendet wurde."), s.crash_restart.enabled, |s, on| s.crash_restart.enabled = on));
                 if s.crash_restart.enabled {
                     rows.push(attempts(p, "settings.restart.attempts", tr("Versuche beim Neustart"), s.crash_restart.max_attempts, |s, n| s.crash_restart.max_attempts = n));
                 }

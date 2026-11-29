@@ -394,16 +394,16 @@ fn on_exit(m: &mut Model, env: &Env, fx: &mut Fx, key: String, code: Option<i32>
     let tried = s.crash_restarts.get(&key).copied().unwrap_or(0);
     let reason = tr("Unerwartet beendet");
     let banned = matches!(i.phase, Phase::Banned { .. });
+    let restartable = i.connection && !i.alone() && !banned;
     let to = match reconnect::restart(tried, policy, env.unit()) {
-        Decision::Retry(_) if banned || i.alone() => Phase::Crashed { code },
-        Decision::Retry(delay) => {
+        Decision::Retry(delay) if restartable => {
             s.crash_restarts.insert(key.clone(), tried + 1);
             let generation = s.reconnects.entry(key.clone()).or_default();
             *generation += 1;
             fx.later.push(Later::After(delay, Event::RestartDue { key: key.clone(), generation: *generation }));
             Phase::Restarting { attempt: tried + 1, of: policy.max_attempts }
         }
-        Decision::Stop => Phase::Crashed { code },
+        Decision::Retry(_) | Decision::Stop => Phase::Crashed { code },
     };
     go(m, &key, to, Why::Exit, &mut fx.now);
     note(m, env, fx, &key, Kind::Crashed, server, &reason);
@@ -1585,9 +1585,21 @@ mod tests {
     }
 
     #[test]
-    fn a_crash_restarts_three_times_then_stays_crashed() {
+    fn a_windowed_game_that_crashes_just_ends_without_a_restart() {
         let s = settings();
         let (mut m, key) = setup(Phase::Menu, AccountKind::Microsoft, &[]);
+        let fx = exited(&mut m, &s, &key, Some(1));
+        assert_eq!(m.games[&key].phase, Phase::Crashed { code: Some(1) });
+        assert!(timers(&fx).is_empty() && !fx.iter().any(|e| matches!(e, Effect::Start { .. })));
+        assert!(m.session.crash_restarts.is_empty());
+        assert_eq!(m.history[&key].iter().filter(|e| e.kind == Kind::Crashed).count(), 1);
+    }
+
+    #[test]
+    fn a_connection_only_account_whose_client_crashes_restarts_three_times_then_stays_crashed() {
+        let s = settings();
+        let (mut m, key) = setup(Phase::Menu, AccountKind::Microsoft, &[]);
+        m.games.get_mut(&key).unwrap().connection = true;
         for attempt in 1..=3 {
             let fx = exited(&mut m, &s, &key, Some(1));
             assert_eq!(m.games[&key].phase, Phase::Restarting { attempt, of: 3 });
@@ -1618,6 +1630,7 @@ mod tests {
     fn a_long_run_resets_the_crash_count() {
         let s = settings();
         let (mut m, key) = setup(Phase::Menu, AccountKind::Microsoft, &[]);
+        m.games.get_mut(&key).unwrap().connection = true;
         m.session.crash_restarts.insert(key.clone(), 3);
         m.session.started.insert(key.clone(), Instant::now() - Duration::from_secs(120));
         exited(&mut m, &s, &key, Some(1));

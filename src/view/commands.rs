@@ -655,7 +655,7 @@ impl Command {
             }
             Command::ToggleSidebar => ui.toggle_sidebar(),
             Command::ShowShortcuts => super::shell::shortcuts::open(ui),
-            Command::Minimize => super::native::frame::minimize(),
+            Command::Minimize => store.minimize(),
             Command::ToggleMaximize => super::native::frame::toggle_maximize(),
             Command::QuickPlay => {
                 ui.page.set(Page::Start);

@@ -40,6 +40,11 @@ pub(super) fn close_window(m: &Model, explained: bool, out: &mut Vec<Effect>) {
     }
 }
 
+/// Minimizing puts the manager in the notification area, with or without games, and never shows the hint.
+pub(super) fn minimized(out: &mut Vec<Effect>) {
+    out.push(Effect::ToTray { explain: false });
+}
+
 /// Quitting asks what happens to the running games, and quits at once when none runs; before the data loaded it keeps them.
 pub(super) fn ask(m: &Model, out: &mut Vec<Effect>) {
     if !m.loaded {
@@ -111,6 +116,26 @@ mod tests {
             assert_eq!(quits(&run(&mut m, &s, Instant::now(), Event::TrayExplained)), ["RememberTrayExplained", "ToTray { explain: false }"]);
             s.tray_explained = true;
             assert_eq!(quits(&run(&mut m, &s, Instant::now(), Event::CloseWindow)), ["ToTray { explain: false }"]);
+        }
+    }
+
+    #[test]
+    fn a_running_connection_only_account_keeps_the_app_in_the_tray_when_the_window_closes() {
+        let s = settings();
+        let mut m = with(Phase::Playing { server: "a".into(), since: Instant::now() });
+        for g in m.games.values_mut() {
+            g.connection = true;
+        }
+        assert_eq!(quits(&run(&mut m, &s, Instant::now(), Event::CloseWindow)), ["ToTray { explain: true }"]);
+    }
+
+    #[test]
+    fn minimizing_goes_to_the_tray_without_the_hint_whether_or_not_games_run() {
+        let mut s = settings();
+        s.tray_explained = false;
+        for phase in [Phase::Stopped, Phase::Menu] {
+            let mut m = with(phase);
+            assert_eq!(quits(&run(&mut m, &s, Instant::now(), Event::Minimized)), ["ToTray { explain: false }"]);
         }
     }
 

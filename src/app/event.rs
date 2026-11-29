@@ -214,6 +214,8 @@ pub enum Event {
     TellGames,
     /// The user closed the manager window, where closing it can put it in the notification area.
     CloseWindow,
+    /// The window was minimized: it goes to the notification area instead of the taskbar.
+    Minimized,
     /// The one-time hint about the notification area was seen.
     TrayExplained,
     /// The user asked to quit Manycraft.

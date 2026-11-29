@@ -178,8 +178,6 @@ pub enum Play {
     /// The account Play would use has to sign in again.
     SignIn { account: Uuid, name: String },
     Idle,
-    /// The last game crashed or failed to start.
-    Retry,
     /// Minecraft's files are being installed for the game on its way, to `percent`.
     Installing(u8),
     /// A game is on its way, with the keys Cancel stops; none while Play was pressed and the model has not caught up.
@@ -217,7 +215,7 @@ pub fn play(f: &Facts, pending: bool) -> Play {
     if pending {
         return Play::Starting { keys: Vec::new() };
     }
-    if matches!(f.ended, Some(Ended::Crashed | Ended::Failed)) { Play::Retry } else { Play::Idle }
+    Play::Idle
 }
 
 fn pressed(store: Store, id: &str) -> bool {
@@ -292,8 +290,9 @@ impl Component for Hero {
                 .into_element(),
             Play::Taken => with_chip(row).child(Button::new("instance.play", tr("Spielen")).glyph(Icon::Play).primary().tall().disabled(Some(batch_taken()))).into_element(),
             Play::SignIn { account, name } => with_chip(row).child(sign_in_button(store, account, &name)).into_element(),
-            Play::Idle | Play::Retry => {
-                let (label, glyph) = if state == Play::Retry { (tr("Erneut spielen"), Icon::Refresh) } else { (tr("Spielen"), Icon::Play) };
+            Play::Idle => {
+                let label = tr("Spielen");
+                let glyph = Icon::Play;
                 let pick = f.pick;
                 with_chip(row)
                     .child(Button::new("instance.play", label.clone()).glyph(glyph).primary().tall().tip(tip(label, Shortcut::primary(Code::Enter))).on_press(move |_| {
@@ -366,7 +365,6 @@ impl Component for Mini {
             Play::Taken => Button::icon(format!("{key}.play"), Icon::Play, trf("„%@“ spielen", &[&name])).disabled(Some(batch_taken())),
             Play::SignIn { account, name: who } => Button::icon(format!("{key}.play"), Icon::LogIn, trf("Anmelden als %@", &[&who])).primary().disabled(want_blocked(&Want::SignInAgain(Vec::new()))).on_press(move |_| crate::view::accounts::sign_in(store, vec![account])),
             Play::Idle => Button::icon(format!("{key}.play"), Icon::Play, trf("„%@“ spielen", &[&name])).primary().on_press(move |_| play_now(store, &id, pick)),
-            Play::Retry => Button::icon(format!("{key}.play"), Icon::Refresh, trf("„%@“ erneut spielen", &[&name])).primary().on_press(move |_| play_now(store, &id, pick)),
             Play::Installing(_) | Play::Starting { .. } => {
                 let keys = f.launching.clone();
                 Button::icon(format!("{key}.cancel"), Icon::Stop, trf("„%@“ abbrechen", &[&name])).disabled(keys.is_empty().then(|| starting())).on_press(move |_| stop_keys(store, keys.clone()))
@@ -395,7 +393,7 @@ pub fn empty_action(store: Store, f: &Facts, id: &str) -> Option<Button> {
         }),
         Play::Taken => Button::new(id, tr("Spielen")).glyph(Icon::Play).primary().disabled(Some(batch_taken())),
         Play::SignIn { account, name } => sign_in_button(store, account, &name),
-        Play::Idle | Play::Retry => {
+        Play::Idle => {
             let pick = f.pick;
             Button::new(id, tr("Spielen")).glyph(Icon::Play).primary().on_press(move |_| play_now(store, &instance, pick))
         }
@@ -499,14 +497,12 @@ mod tests {
     }
 
     #[test]
-    fn a_crash_or_failed_start_offers_to_play_again_but_a_sign_in_does_not() {
+    fn a_crash_or_failed_start_shows_the_normal_play_button() {
         let mut f = facts();
-        f.ended = Some(Ended::Crashed);
-        assert_eq!(play(&f, false), Play::Retry);
-        f.ended = Some(Ended::Failed);
-        assert_eq!(play(&f, false), Play::Retry);
-        f.ended = Some(Ended::SignIn);
-        assert_eq!(play(&f, false), Play::Idle);
+        for ended in [Ended::Crashed, Ended::Failed, Ended::SignIn] {
+            f.ended = Some(ended);
+            assert_eq!(play(&f, false), Play::Idle);
+        }
     }
 
     #[test]

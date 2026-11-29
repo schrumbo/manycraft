@@ -15,6 +15,7 @@ mod library;
 mod start;
 mod menubar;
 mod native;
+mod popup;
 mod readme;
 mod settings;
 mod sheets;
@@ -182,6 +183,7 @@ impl App for Root {
                 let os = *OS_SCALE.lock().unwrap_or_else(|e| e.into_inner());
                 Platform::get().current_window().set_custom_scale_factor(device / os);
             }
+            store.lend_theme(theme);
             store.listen(hears, signals::listen());
             drive::start(store);
             updates::start(store);
