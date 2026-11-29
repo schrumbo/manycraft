@@ -1071,22 +1071,7 @@ fn pushed(shared: &Shared, link: &mut Link, r: &mut In) -> Result<()> {
 
 /// Fetches a pushed pack in the background for the pictures; the answer to the server does not wait for it.
 fn download(link: &mut Link, id: Uuid, url: String, hash: String) {
-    let stack = Arc::clone(&link.stack);
-    stack.lock().unwrap_or_else(PoisonError::into_inner).push(id);
-    let proxy = link.proxy.clone();
-    let spawned = thread::Builder::new().name("server-pack".into()).spawn({
-        let stack = Arc::clone(&stack);
-        move || {
-            let got = serverpack::fetch(&url, Some(hash.as_str()).filter(|h| !h.is_empty()), proxy.as_ref());
-            if let Err(e) = &got {
-                eprintln!("server pack not downloaded: {e:#}");
-            }
-            stack.lock().unwrap_or_else(PoisonError::into_inner).finish(id, got.ok());
-        }
-    });
-    if spawned.is_err() {
-        stack.lock().unwrap_or_else(PoisonError::into_inner).finish(id, None);
-    }
+    serverpack::download_for(&link.stack, id, url, hash, link.proxy.clone());
 }
 
 fn popped(shared: &Shared, link: &mut Link, r: &mut In) -> Result<()> {

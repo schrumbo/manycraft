@@ -257,7 +257,7 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
     persist(tmp, path)
 }
 
-fn persist(mut tmp: tempfile::NamedTempFile, path: &Path) -> Result<()> {
+pub(crate) fn persist(mut tmp: tempfile::NamedTempFile, path: &Path) -> Result<()> {
     tmp.as_file_mut().sync_all().with_context(|| format!("cannot write {}", path.display()))?;
     for attempt in 1..=RENAME_ATTEMPTS {
         match tmp.persist(path) {
