@@ -1,6 +1,6 @@
 # Manycraft
 
-Rust/GPUI desktop app that runs many Minecraft instances behind one window, plus a Fabric companion mod in `mod/`. Losing accounts, tokens or instance data is the worst possible bug. Feel target: Figma; design language: Apple's Human Interface Guidelines on every OS. Built for the archetypes in `.claude/rules/users.md`.
+Rust/Freya desktop app that runs many Minecraft instances behind one window, plus a Fabric companion mod in `mod/`. Losing accounts, tokens or instance data is the worst possible bug. Feel target: Figma; design language: Apple's Human Interface Guidelines on every OS. Built for the archetypes in `.claude/rules/users.md`.
 
 ## Commands
 

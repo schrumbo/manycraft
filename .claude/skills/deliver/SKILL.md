@@ -11,7 +11,7 @@ description: Default path for every code change in Manycraft beyond a few lines,
 4. **Gate.** `.claude/bin/gate` until green. Add `--deep` when `Cargo.toml` changed.
 5. **Review.** In parallel, in one message:
    - always `rust-reviewer`
-   - if `src/ui` changed: `ui-auditor` and `ux-tester`
+   - if `src/view` changed: `ui-auditor` and `ux-tester`
    - if rendering, the grid, previews, launching or the companion mod changed: `perf-tester`
 6. **Fix.** Verify each finding before acting on it. Fix the real ones, run the gate again, then re-review only what changed substantially. At most two rounds; after that report what is open. Two failed attempts on one bug: `root-cause`.
 7. **Commit.** At a stable point: `.claude/bin/sync`, stage by name, search the diff for personal data, terse message, no co-author. Push only when a milestone is complete.

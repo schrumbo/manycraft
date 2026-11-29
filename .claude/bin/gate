@@ -92,27 +92,8 @@ def heavy():
             del os.environ["MANYCRAFT_HEAVY"]
 
 
-def feature_sets():
-    text = Path("Cargo.toml").read_text(encoding="utf-8")
-    sets = [["--features", "freya-proto"] if "freya-proto =" in text else []]
-    if re.search(r"^freya = ", text, re.M):
-        sets.append(["--features", "freya"])
-    if re.search(r'^default = \["freya"\]', text, re.M):
-        sets.append(["--no-default-features"])
-    return sets
-
-
 def clippy(scope):
-    errors, warnings = [], []
-    for features in feature_sets():
-        e, w = clippy_with(scope, features)
-        errors += e
-        warnings += w
-    return list(dict.fromkeys(errors)), list(dict.fromkeys(warnings))
-
-
-def clippy_with(scope, features):
-    args = ["cargo", "clippy", "--all-targets", *features, "--message-format=json", "--"]
+    args = ["cargo", "clippy", "--all-targets", "--message-format=json", "--"]
     for lint in LINTS:
         args += ["-W", f"clippy::{lint}"]
     run = subprocess.run(args, capture_output=True, text=True, encoding="utf-8", errors="replace")
@@ -143,23 +124,17 @@ def clippy_with(scope, features):
 
 def tests():
     nextest = ["cargo", "nextest", "run", "--no-fail-fast", "--no-tests", "pass", "--status-level", "fail", "--failure-output", "final", "--no-input-handler"]
-    runs = [nextest]
-    if len(feature_sets()) > 1:
-        runs.append([*nextest, "--features", "freya", "--bin", "manycraft", "-E", "test(/^view::/)"])
-    out = []
-    for args in runs:
-        run = subprocess.run(args, capture_output=True, text=True, encoding="utf-8", errors="replace")
-        if run.returncode == 0:
-            continue
-        lines = (run.stdout + run.stderr).strip().splitlines()
-        summary = []
-        for i, line in enumerate(lines):
-            if re.match(r"\s*FAIL \[", line):
-                summary.append(line.strip())
-            elif "panicked at" in line:
-                summary.append("  " + line.strip() + (" " + lines[i + 1].strip() if i + 1 < len(lines) else ""))
-        out += list(dict.fromkeys(summary)) or lines[-30:]
-    return out
+    run = subprocess.run(nextest, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if run.returncode == 0:
+        return []
+    lines = (run.stdout + run.stderr).strip().splitlines()
+    summary = []
+    for i, line in enumerate(lines):
+        if re.match(r"\s*(FAIL|ABORT) \[", line):
+            summary.append(line.strip())
+        elif "panicked at" in line:
+            summary.append("  " + line.strip() + (" " + lines[i + 1].strip() if i + 1 < len(lines) else ""))
+    return list(dict.fromkeys(summary)) or lines[-30:]
 
 
 def gradle_build(module):
@@ -171,93 +146,11 @@ def gradle_build(module):
 
 
 def is_ui(path):
-    return path.startswith("src/ui/") and path.endswith(".rs")
+    return path.startswith("src/view/") and path.endswith(".rs")
 
 
 def is_core(path):
     return path.startswith("src/app/") and path.endswith(".rs")
-
-
-def match_back(text, close):
-    depth = 0
-    for i in range(close, -1, -1):
-        if text[i] in ")]}":
-            depth += 1
-        elif text[i] in "([{":
-            depth -= 1
-            if depth == 0:
-                return i
-    return -1
-
-
-def match_forward(text, opening):
-    depth, quoted, i = 0, False, opening
-    while i < len(text):
-        c = text[i]
-        if quoted:
-            if c == "\\":
-                i += 1
-            elif c == '"':
-                quoted = False
-        elif c == '"':
-            quoted = True
-        elif c in "([{":
-            depth += 1
-        elif c in ")]}":
-            depth -= 1
-            if depth == 0:
-                return i
-        i += 1
-    return -1
-
-
-def chain_of(text, dot):
-    parts, end = [], dot
-    root = None
-    while True:
-        i = end - 1
-        while i >= 0 and text[i].isspace():
-            i -= 1
-        if i < 0 or text[i] != ")":
-            m = re.search(r"[\w:]+$", text[:i + 1]) if i >= 0 else None
-            root = m[0] if m else None
-            break
-        opening = match_back(text, i)
-        m = re.search(r"([\w:]+)(?:::<[^>]*>)?$", text[:opening])
-        if opening < 0 or not m:
-            break
-        before = m.start() - 1
-        name = m[1]
-        args = text[opening:i + 1]
-        if before >= 0 and text[before] == ".":
-            parts.append((name, args))
-            end = before
-        else:
-            root = name
-            break
-    i = match_forward(text, text.index("(", dot))
-    while i >= 0:
-        m = re.match(r"\s*\.(\w+)(?:::<[^>]*>)?\(", text[i + 1:i + 400])
-        if not m:
-            break
-        opening = i + m.end()
-        close = match_forward(text, opening)
-        if close < 0:
-            break
-        parts.append((m[1], text[opening:close + 1]))
-        i = close
-    return root, parts
-
-
-def clickable_without_feedback(text, offset):
-    root, parts = chain_of(text, offset)
-    if root != "div":
-        return False
-    if re.match(r"\.on_click\(\s*\|_, _, cx\|\s*cx\.stop_propagation\(\)\s*\)", text[offset:]):
-        return False
-    body = " ".join(f".{n}{a}" for n, a in parts if n not in ("child", "children"))
-    names = {n for n, _ in parts}
-    return not (names & {"soft", "soft_corners", "soft_edge", "soft_row", "hover", "active"} or re.search(r"\.(soft|soft_corners|soft_edge|soft_row|hover|active)\(|hover_ring\(", body))
 
 
 def ui_lint(scope):
@@ -276,20 +169,13 @@ def ui_lint(scope):
             if n > len(src):
                 continue
             line = src[n - 1]
-            if name != "theme.rs" and re.search(r"\b(rgb|rgba|hsla)\(", line):
+            if name != "theme.rs" and re.search(r"\bColor::(from_rgb|from_argb|from_hex|new)\(\s*(0x|\d|\")", line):
                 findings.append(f"{path}:{n}: literal color, use Theme")
-            for value in re.findall(r"\bpx\((\d+(?:\.\d*)?)\)", line):
+            for value in re.findall(r"\bSize::px\((\d+(?:\.\d*)?)\)", line):
                 if 2 < float(value) <= 40:
-                    findings.append(f"{path}:{n}: px({value}), use a theme token")
-            if name != "motion.rs" and re.search(r"(with_animation|Animation::new|Transition::new).*from_(milli)?s", line):
+                    findings.append(f"{path}:{n}: Size::px({value}), use a theme token")
+            if re.search(r"AnimNum::new.*Duration::from_(milli)?s\(\d", line):
                 findings.append(f"{path}:{n}: literal duration, use motion::FAST/MEDIUM/SLOW")
-            if re.search(r"\.(child|label|placeholder)\(\"[^\"]*[A-Za-zÄÖÜäöü]", line) or re.search(r"\btip\(\"", line):
-                findings.append(f"{path}:{n}: untranslated text, use tr()")
-        text = "\n".join(src)
-        for m in re.finditer(r"\.on_click\(", text):
-            n = text.count("\n", 0, m.start()) + 1
-            if n in numbers and clickable_without_feedback(text, m.start()):
-                findings.append(f"{path}:{n}: clickable div without hover/press feedback, use .soft()")
     return findings
 
 
@@ -337,9 +223,9 @@ def needed_reviews(state, tree):
     need = []
     if churn(reviewed.get("rust-reviewer", base), tree, "*.rs") >= REVIEW_LINES:
         need.append("rust-reviewer")
-    if churn(reviewed.get("ui-auditor", base), tree, "src/ui") >= AUDIT_LINES:
+    if churn(reviewed.get("ui-auditor", base), tree, "src/view") >= AUDIT_LINES:
         need.append("ui-auditor")
-    if churn(reviewed.get("ux-tester", base), tree, "src/ui") >= REVIEW_LINES:
+    if churn(reviewed.get("ux-tester", base), tree, "src/view") >= REVIEW_LINES:
         need.append("ux-tester")
     if churn(reviewed.get("perf-tester", base), tree, "src") >= PERF_LINES:
         need.append("perf-tester")
@@ -400,7 +286,7 @@ def mark(data):
 def cli(args):
     if args.lint_all:
         scope = {}
-        for path in Path("src/ui").rglob("*.rs"):
+        for path in Path("src/view").rglob("*.rs"):
             scope[str(path)] = set(range(1, path.read_text(encoding="utf-8").count("\n") + 2))
         findings = ui_lint(scope)
         print(cap(findings) if not args.count else len(findings))
