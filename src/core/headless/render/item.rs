@@ -122,6 +122,39 @@ fn slot(def: &Value) -> usize {
     def.get("index").and_then(Value::as_u64).map_or(0, |i| i as usize)
 }
 
+/// The branch of a `condition` node that the stack's `custom_model_data` flags pick; every other property reads as false.
+pub(super) fn condition_branch<'a>(def: &'a Value, with: &Pick) -> Option<&'a Value> {
+    let on = watches_custom_model_data(def) && with.flags.get(slot(def)).copied().unwrap_or(false);
+    def.get(if on { "on_true" } else { "on_false" })
+}
+
+/// The model node of the `range_dispatch` entry the stack's `custom_model_data` number reaches, if the node reads that.
+pub(super) fn dispatch_entry<'a>(def: &'a Value, with: &Pick) -> Option<&'a Value> {
+    if !watches_custom_model_data(def) {
+        return None;
+    }
+    let value = with.floats.get(slot(def)).copied().unwrap_or(0.0) * def.get("scale").and_then(Value::as_f64).unwrap_or(1.0) as f32;
+    let at = |e: &Value| e.get("threshold").and_then(Value::as_f64).map(|t| t as f32);
+    let list = def.get("entries").and_then(Value::as_array)?;
+    list.iter().filter(|e| at(e).is_some_and(|t| t <= value)).max_by(|a, b| at(a).partial_cmp(&at(b)).unwrap_or(std::cmp::Ordering::Equal))?.get("model")
+}
+
+/// The model node of the `select` case the stack's `custom_model_data` string matches, if the node reads that.
+pub(super) fn select_case<'a>(def: &'a Value, with: &Pick) -> Option<&'a Value> {
+    if !watches_custom_model_data(def) {
+        return None;
+    }
+    let text = with.strings.get(slot(def))?;
+    let list = def.get("cases").and_then(Value::as_array)?;
+    list.iter()
+        .find(|c| match c.get("when") {
+            Some(Value::String(one)) => one == text,
+            Some(Value::Array(many)) => many.iter().any(|w| w.as_str() == Some(text)),
+            _ => false,
+        })?
+        .get("model")
+}
+
 /// Follows an item definition to the model it shows, with its tints: \`custom_model_data\` decides where a stack carries it,
 /// and anything else the game would decide from the stack takes the fallback or the plain case.
 fn pick<'a>(def: &'a Value, depth: usize, with: &Pick) -> Option<(&'a str, Option<&'a Vec<Value>>)> {
@@ -131,35 +164,16 @@ fn pick<'a>(def: &'a Value, depth: usize, with: &Pick) -> Option<(&'a str, Optio
     let next = |d: &'a Value| pick(d, depth + 1, with);
     match def.get("type").and_then(Value::as_str).map(strip)? {
         "model" => Some((def.get("model")?.as_str()?, def.get("tints").and_then(Value::as_array))),
-        "condition" => {
-            let on = watches_custom_model_data(def) && with.flags.get(slot(def)).copied().unwrap_or(false);
-            next(def.get(if on { "on_true" } else { "on_false" })?)
-        }
+        "condition" => next(condition_branch(def, with)?),
         "range_dispatch" => {
-            if watches_custom_model_data(def) {
-                let value = with.floats.get(slot(def)).copied().unwrap_or(0.0) * def.get("scale").and_then(Value::as_f64).unwrap_or(1.0) as f32;
-                let at = |e: &Value| e.get("threshold").and_then(Value::as_f64).map(|t| t as f32);
-                let best = def.get("entries").and_then(Value::as_array).and_then(|list| list.iter().filter(|e| at(e).is_some_and(|t| t <= value)).max_by(|a, b| at(a).partial_cmp(&at(b)).unwrap_or(std::cmp::Ordering::Equal)));
-                if let Some(found) = best.and_then(|e| next(e.get("model")?)) {
-                    return Some(found);
-                }
+            if let Some(found) = dispatch_entry(def, with).and_then(next) {
+                return Some(found);
             }
             def.get("fallback").and_then(next).or_else(|| def.get("entries")?.as_array()?.iter().find_map(|c| next(c.get("model")?)))
         }
         "select" => {
-            if watches_custom_model_data(def)
-                && let Some(text) = with.strings.get(slot(def))
-            {
-                let hit = def.get("cases").and_then(Value::as_array).and_then(|list| {
-                    list.iter().find(|c| match c.get("when") {
-                        Some(Value::String(one)) => one == text,
-                        Some(Value::Array(many)) => many.iter().any(|w| w.as_str() == Some(text)),
-                        _ => false,
-                    })
-                });
-                if let Some(found) = hit.and_then(|c| next(c.get("model")?)) {
-                    return Some(found);
-                }
+            if let Some(found) = select_case(def, with).and_then(next) {
+                return Some(found);
             }
             def.get("fallback").and_then(next).or_else(|| def.get("cases")?.as_array()?.iter().find_map(|c| next(c.get("model")?)))
         }

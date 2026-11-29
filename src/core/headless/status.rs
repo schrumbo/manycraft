@@ -522,7 +522,7 @@ fn stack(held: &item::Stack) -> Option<hud::Stack> {
         MAX_DAMAGE.binary_search_by_key(&at, |(item, _)| *item).map_or(0, |i| i32::from(MAX_DAMAGE[i].1))
     });
     let most = most.max(0);
-    Some(hud::Stack { id, count: held.count, glint: held.glint, damage: if most > 0 { held.damage.clamp(0, most) } else { 0 }, max_damage: most, dye: held.dye })
+    Some(hud::Stack { id, count: held.count, glint: held.glint, damage: if most > 0 { held.damage.clamp(0, most) } else { 0 }, max_damage: most, dye: held.dye, pick: held.pick.clone() })
 }
 
 /// Whether a scoreboard name is short enough to keep; vanilla allows far longer ones, but no real name comes close.

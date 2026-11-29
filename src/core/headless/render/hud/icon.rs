@@ -5,6 +5,7 @@ use image::RgbaImage;
 use serde_json::Value;
 
 use super::super::font::blend;
+use super::super::item::{condition_branch, dispatch_entry, select_case};
 use super::super::model::{self, Quad, Source, Variant};
 use super::super::skull;
 use super::Stack;
@@ -85,8 +86,12 @@ fn resolve(art: &Art, node: &Value, stack: &Stack, out: &mut Vec<Layer>, depth: 
                 next(Some(m), out);
             }
         }
-        Some("condition") => next(node.get("on_false"), out),
+        Some("condition") => next(condition_branch(node, &stack.pick), out),
         Some("select") => {
+            if let Some(case) = select_case(node, &stack.pick) {
+                next(Some(case), out);
+                return;
+            }
             let gui = node.get("cases").and_then(Value::as_array).and_then(|cases| {
                 cases.iter().find(|c| match c.get("when") {
                     Some(Value::String(s)) => s == "gui",
@@ -97,7 +102,7 @@ fn resolve(art: &Art, node: &Value, stack: &Stack, out: &mut Vec<Layer>, depth: 
             let chosen = gui.and_then(|c| c.get("model")).or_else(|| node.get("fallback")).or_else(|| node.get("cases").and_then(|c| c.get(0)).and_then(|c| c.get("model")));
             next(chosen, out);
         }
-        Some("range_dispatch") => next(node.get("fallback").or_else(|| node.get("entries").and_then(|e| e.get(0)).and_then(|e| e.get("model"))), out),
+        Some("range_dispatch") => next(dispatch_entry(node, &stack.pick).or_else(|| node.get("fallback")).or_else(|| node.get("entries").and_then(|e| e.get(0)).and_then(|e| e.get("model"))), out),
         Some("special") => {
             if let Some(m) = node.get("base").and_then(Value::as_str) {
                 out.push(Layer { model: strip(m).to_string(), tints: Vec::new() });
@@ -346,7 +351,8 @@ pub fn icon(art: &Art, stack: &Stack, px: u32) -> RgbaImage {
     let mut buffer = Buffer::new(px.max(1));
     let name = strip(stack.id);
     let mut layers = Vec::new();
-    if let Some(node) = art.item(name).and_then(|d| d.get("model")) {
+    let definition = stack.pick.model.as_deref().and_then(|m| art.item(strip(m))).or_else(|| art.item(name));
+    if let Some(node) = definition.and_then(|d| d.get("model")) {
         resolve(art, node, stack, &mut layers, 0);
     } else {
         layers.push(Layer { model: format!("item/{name}"), tints: Vec::new() });
@@ -376,4 +382,55 @@ pub fn icon(art: &Art, stack: &Stack, px: u32) -> RgbaImage {
         }
     }
     RgbaImage::from_fn(buffer.px, buffer.px, |x, y| image::Rgba(buffer.color[(y * buffer.px + x) as usize]))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Cursor;
+
+    use super::super::super::assets::fixtures::zip;
+    use super::super::super::entity::Pick;
+    use super::*;
+
+    fn solid(color: [u8; 4]) -> Vec<u8> {
+        let mut out = Cursor::new(Vec::new());
+        image::DynamicImage::ImageRgba8(RgbaImage::from_pixel(16, 16, image::Rgba(color))).write_to(&mut out, image::ImageFormat::Png).unwrap();
+        out.into_inner()
+    }
+
+    fn model(texture: &str) -> Vec<u8> {
+        format!(r#"{{"parent":"builtin/generated","textures":{{"layer0":"{texture}"}}}}"#).into_bytes()
+    }
+
+    fn art() -> Art {
+        let jar = zip(&[
+            ("assets/minecraft/textures/gui/sprites/hud/hotbar.png", solid([1, 1, 1, 255])),
+            ("assets/minecraft/font/default.json", br#"{"providers":[{"type":"bitmap","file":"minecraft:font/ascii.png","ascent":7,"height":8,"chars":["A"]}]}"#.to_vec()),
+            ("assets/minecraft/textures/font/ascii.png", solid([255, 255, 255, 255])),
+            ("assets/minecraft/items/stick.json", br#"{"model":{"type":"minecraft:range_dispatch","property":"minecraft:custom_model_data","fallback":{"type":"minecraft:model","model":"minecraft:item/plain"},"entries":[{"threshold":1,"model":{"type":"minecraft:model","model":"minecraft:item/special"}}]}}"#.to_vec()),
+            ("assets/minecraft/models/item/plain.json", model("minecraft:item/plain")),
+            ("assets/minecraft/models/item/special.json", model("minecraft:item/special")),
+            ("assets/minecraft/textures/item/plain.png", solid([255, 0, 0, 255])),
+            ("assets/minecraft/textures/item/special.png", solid([0, 255, 0, 255])),
+            ("assets/minecraft/items/other.json", br#"{"model":{"type":"minecraft:select","property":"minecraft:custom_model_data","cases":[{"when":"x","model":{"type":"minecraft:model","model":"minecraft:item/special"}}],"fallback":{"type":"minecraft:model","model":"minecraft:item/plain"}}}"#.to_vec()),
+        ]);
+        Art::from_jar(Cursor::new(jar)).unwrap()
+    }
+
+    fn centre(art: &Art, pick: Pick) -> [u8; 4] {
+        icon(art, &Stack { id: "minecraft:stick", count: 1, pick, ..Stack::default() }, 16).get_pixel(8, 8).0
+    }
+
+    #[test]
+    fn a_hotbar_icon_follows_item_model_and_custom_model_data() {
+        let art = art();
+        let colour = |p: [u8; 4]| if p[0] > p[1] { "red" } else { "green" };
+        assert_eq!(colour(centre(&art, Pick::default())), "red");
+        assert_eq!(colour(centre(&art, Pick { floats: vec![1.0], ..Pick::default() })), "green");
+        assert_eq!(colour(centre(&art, Pick { floats: vec![0.5], ..Pick::default() })), "red");
+        let other = |strings: Vec<String>| centre(&art, Pick { model: Some("minecraft:other".into()), strings, ..Pick::default() });
+        assert_eq!(colour(other(vec!["x".into()])), "green");
+        assert_eq!(colour(other(vec!["y".into()])), "red");
+        assert_eq!(colour(centre(&art, Pick { model: Some("myns:unknown".into()), ..Pick::default() })), "red", "an unknown definition keeps the item's own");
+    }
 }

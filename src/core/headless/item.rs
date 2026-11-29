@@ -62,7 +62,7 @@ pub fn icon(id: &str, dye: Option<u32>, glint: bool, profile: Option<&Profile>, 
     }
     let Some(id) = ITEMS.iter().map(|(id, ..)| *id).find(|known| *known == id) else { return Ok(None) };
     let art = hud::shared()?;
-    let stack = hud::Stack { id, count: 1, glint, damage: 0, max_damage: 0, dye };
+    let stack = hud::Stack { id, count: 1, glint, damage: 0, max_damage: 0, dye, pick: Pick::default() };
     Ok(Some(hud::item_icon(&art, &stack, px)))
 }
 

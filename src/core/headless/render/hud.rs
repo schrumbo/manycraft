@@ -9,6 +9,7 @@ use image::RgbaImage;
 use serde::{Deserialize, Serialize};
 
 use super::super::serverpack::Cached;
+use super::Pick;
 use crate::core::chat_text::Run;
 
 mod art;
@@ -37,6 +38,8 @@ pub struct Stack {
     pub max_damage: i32,
     /// The dye colour of leather armor and other dyeable items, RGB.
     pub dye: Option<u32>,
+    /// What picks the model: the `item_model` component and `custom_model_data`.
+    pub pick: Pick,
 }
 
 /// How a score is shown.
@@ -287,7 +290,7 @@ mod tests {
 
     fn full() -> Hud {
         let mut hud = Hud { health: 13.0, food: 17, armor: 15, xp: 0.6, level: 12, selected: 2, ..Hud::default() };
-        hud.hotbar[0] = Some(Stack { id: "minecraft:diamond_sword", count: 1, glint: true, damage: 400, max_damage: 1561, dye: None });
+        hud.hotbar[0] = Some(Stack { id: "minecraft:diamond_sword", count: 1, glint: true, damage: 400, max_damage: 1561, dye: None, pick: Pick::default() });
         hud.hotbar[1] = stack("minecraft:stone", 64);
         hud.hotbar[2] = stack("minecraft:grass_block", 12);
         hud.hotbar[3] = stack("minecraft:bread", 5);
