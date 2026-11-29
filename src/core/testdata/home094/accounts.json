@@ -1,0 +1,27 @@
+[
+  {
+    "id": "380df991-f603-344c-a090-369bad2a924a",
+    "name": "Dev",
+    "kind": "offline",
+    "color": 0
+  },
+  {
+    "id": "444cf323-978c-3e83-9288-612345bfec67",
+    "name": "Test",
+    "kind": "offline",
+    "color": 1
+  },
+  {
+    "id": "eb391b30-0681-3aa7-ab5c-e27ec8e04cf5",
+    "name": "Alt",
+    "kind": "offline",
+    "color": 2
+  },
+  {
+    "id": "00000000-0000-4000-8000-00000000aaaa",
+    "name": "MsAlt",
+    "kind": "microsoft",
+    "proxy": "socks5://127.0.0.1:1080",
+    "color": 3
+  }
+]

@@ -1,0 +1,15 @@
+{
+  "id": "4eeffcea0942413d88329d7183edb682",
+  "name": "Farm",
+  "icon": null,
+  "game_version": "1.21.4",
+  "loader": {
+    "fabric": null
+  },
+  "mods": [],
+  "local_mods": [],
+  "disabled": [],
+  "memory_mb": 2048,
+  "jvm_args": [],
+  "last_account": null
+}

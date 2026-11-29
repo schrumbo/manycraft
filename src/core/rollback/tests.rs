@@ -328,3 +328,41 @@ fn pick_and_fill_touch_only_the_named_fields() {
     assert!(!fill(&mut saved, &part));
     assert_eq!(pick(&value, &[&["b"]]), None);
 }
+
+fn copy_tree(from: &Path, to: &Path) {
+    fs::create_dir_all(to).unwrap();
+    for entry in fs::read_dir(from).unwrap().filter_map(Result::ok) {
+        if entry.file_type().unwrap().is_dir() {
+            copy_tree(&entry.path(), &to.join(entry.file_name()));
+        } else {
+            fs::copy(entry.path(), to.join(entry.file_name())).unwrap();
+        }
+    }
+}
+
+#[test]
+fn a_home_written_by_0_9_4_loads_and_starts_without_a_byte_changed() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("home");
+    copy_tree(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src/core/testdata/home094"), &root);
+    let before = files(&root);
+    assert!(restore(&root).is_empty());
+    let report = crate::core::migrate::run_in(&root);
+    assert!(report.problems.is_empty() && report.moved == 0, "{:?}", report.problems);
+    let moved = crate::core::folders::migrate_in(&root.join("instances"), &|_| false);
+    assert!(moved.problems.is_empty() && moved.moved == 0 && moved.waiting == 0);
+    assert_eq!(files(&root), before);
+    let accounts: Vec<crate::core::account::Account> = serde_json::from_slice(&fs::read(root.join("accounts.json")).unwrap()).unwrap();
+    assert_eq!(accounts.iter().map(|a| a.name.as_str()).collect::<Vec<_>>(), ["Dev", "Test", "Alt", "MsAlt"]);
+    assert_eq!(accounts[3].proxy.as_deref(), Some("socks5://127.0.0.1:1080"));
+    let instances = instance::load_all_in(&root.join("instances")).unwrap();
+    assert_eq!(instances.len(), 1);
+    assert_eq!((instances[0].name.as_str(), instances[0].game_version.as_str(), &instances[0].loader), ("Farm", "1.21.4", &Loader::Fabric(None)));
+    let batches = loaded(&root);
+    assert_eq!(batches.len(), 1);
+    assert_eq!((batches[0].name.as_str(), batches[0].instance_id.as_str(), batches[0].accounts.len()), ("Spieler", instances[0].id.as_str(), 2));
+    let game = instance::dir_in(&root.join("instances"), &instances[0].id).join("games").join("380df991f603344ca090369bad2a924a");
+    assert_eq!(history::load(&game.join(history::FILE)).len(), 2);
+    park(&root, OLD).unwrap();
+    assert_eq!(files(&root), before, "going back to 0.9.4 leaves its own home as it was");
+}
