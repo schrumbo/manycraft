@@ -2457,5 +2457,9 @@
   "Fenster öffnen": "Open window",
   "Server-Ressourcenpakete beim Bild nutzen": "Use server resource packs in pictures",
   "Das Bild zeigt Texturen, Items und Schriften des Server-Pakets. Es wird einmal geladen und von allen Konten geteilt.": "The picture shows the server pack's textures, items and fonts. It is downloaded once and shared by all accounts.",
-  "Das Bild zeigt nur das normale Minecraft, auch wenn das Paket angenommen wurde.": "The picture shows plain Minecraft only, even though the pack was accepted."
+  "Das Bild zeigt nur das normale Minecraft, auch wenn das Paket angenommen wurde.": "The picture shows plain Minecraft only, even though the pack was accepted.",
+  "Companion verwenden": "Use companion",
+  "Gibt es erst ab Minecraft %@.": "Only available from Minecraft %@.",
+  "Der Proxy von %@ braucht ihn, er startet hier immer mit.": "%@'s proxy needs it, so it always starts here.",
+  "Zeigt Status und Chat im Manager. Batches nutzen ihn immer.": "Shows status and chat in the manager. Batches always use it."
 }
