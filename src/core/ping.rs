@@ -4,12 +4,16 @@ use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::time::{Duration, Instant};
 
+use image::{ImageFormat, ImageReader, Limits};
 use serde_json::Value;
 
 use super::motd::{self, Span};
 use super::proxy::{self, Proxy};
 
 const TIMEOUT: Duration = Duration::from_secs(3);
+const DEADLINE: Duration = Duration::from_secs(5);
+const ICON_SIDE: u32 = 64;
+const ICON_ALLOC: u64 = 1 << 20;
 const PROTOCOL: i32 = 767;
 const MAX_REPLY: usize = 4 << 20;
 
@@ -28,31 +32,68 @@ pub struct Status {
 
 /// Whether `server` answers a status ping, through `proxy` when given. Blocks for a few seconds at most: call it off the UI thread.
 pub fn answers(server: &str, proxy: Option<&Proxy>) -> bool {
-    probe(server, proxy, |stream, host, port| begin(stream, host, port).filter(|(_, len)| *len > 1).map(|_| ())).is_some()
+    probe(server, proxy, DEADLINE, |stream, host, port, by| begin(stream, host, port, by).filter(|(_, len)| *len > 1).map(|_| ())).is_some()
 }
 
 /// The status of `server`, through `proxy` when given, or None when it does not answer within a few seconds. Blocks: call it off the UI thread.
 pub fn query(server: &str, proxy: Option<&Proxy>) -> Option<Status> {
-    probe(server, proxy, |stream, host, port| {
-        let (mut stream, len) = begin(stream, host, port)?;
-        let body = read_body(&mut stream, len)?;
+    query_within(server, proxy, DEADLINE)
+}
+
+fn query_within(server: &str, proxy: Option<&Proxy>, within: Duration) -> Option<Status> {
+    probe(server, proxy, within, |stream, host, port, by| {
+        let (mut stream, len) = begin(stream, host, port, by)?;
+        let body = read_body(&mut stream, len, by)?;
         let mut json = &body[..];
         let size = usize::try_from(read_varint(&mut json)?).ok().filter(|n| *n <= json.len())?;
         let mut status = parse(&json[..size])?;
-        status.ping_ms = round_trip(&mut stream);
+        status.ping_ms = round_trip(&mut stream, by);
         Some(status)
     })
 }
 
-fn probe<T>(server: &str, proxy: Option<&Proxy>, ask: impl Fn(TcpStream, &str, u16) -> Option<T>) -> Option<T> {
+/// The picture of a server icon as width, height and RGBA, or None unless it is a PNG of at most 64 by 64 pixels, the only size the game accepts.
+pub fn icon(png: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
+    let mut limits = Limits::default();
+    limits.max_image_width = Some(ICON_SIDE);
+    limits.max_image_height = Some(ICON_SIDE);
+    limits.max_alloc = Some(ICON_ALLOC);
+    let mut reader = ImageReader::with_format(std::io::Cursor::new(png), ImageFormat::Png);
+    reader.limits(limits);
+    let image = reader.decode().ok()?.into_rgba8();
+    Some((image.width(), image.height(), image.into_raw()))
+}
+
+struct Timed<'a> {
+    stream: &'a mut TcpStream,
+    by: Instant,
+}
+
+impl Read for Timed<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let left = self.by.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(std::io::ErrorKind::TimedOut.into());
+        }
+        self.stream.set_read_timeout(Some(left.min(TIMEOUT)))?;
+        self.stream.read(buf)
+    }
+}
+
+fn probe<T>(server: &str, proxy: Option<&Proxy>, within: Duration, ask: impl Fn(TcpStream, &str, u16, Instant) -> Option<T>) -> Option<T> {
+    let by = Instant::now() + within;
     let (host, _) = super::fleet::split_server(server).ok()?;
     let addrs = super::fleet::resolve_all(server).ok()?;
     addrs.into_iter().take(2).find_map(|addr| {
+        let left = by.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return None;
+        }
         let stream = match proxy {
             Some(p) => proxy::tunnel(p, addr),
-            None => TcpStream::connect_timeout(&addr, TIMEOUT).ok(),
+            None => TcpStream::connect_timeout(&addr, left.min(TIMEOUT)).ok(),
         };
-        ask(stream?, &host, addr.port())
+        ask(stream?, &host, addr.port(), by)
     })
 }
 
@@ -63,8 +104,7 @@ fn packet(body: &[u8]) -> Vec<u8> {
     out
 }
 
-fn begin(mut stream: TcpStream, host: &str, port: u16) -> Option<(TcpStream, usize)> {
-    stream.set_read_timeout(Some(TIMEOUT)).ok()?;
+fn begin(mut stream: TcpStream, host: &str, port: u16, by: Instant) -> Option<(TcpStream, usize)> {
     stream.set_write_timeout(Some(TIMEOUT)).ok()?;
     let mut body = Vec::new();
     varint(&mut body, 0);
@@ -76,24 +116,27 @@ fn begin(mut stream: TcpStream, host: &str, port: u16) -> Option<(TcpStream, usi
     let mut out = packet(&body);
     out.extend_from_slice(&[1, 0]);
     stream.write_all(&out).ok()?;
-    let len = usize::try_from(read_varint(&mut stream)?).ok()?;
-    (read_varint(&mut stream)? == 0).then_some((stream, len))
+    let mut timed = Timed { stream: &mut stream, by };
+    let len = usize::try_from(read_varint(&mut timed)?).ok()?;
+    let first = read_varint(&mut timed)?;
+    (first == 0).then_some((stream, len))
 }
 
-fn read_body(stream: &mut TcpStream, len: usize) -> Option<Vec<u8>> {
+fn read_body(stream: &mut TcpStream, len: usize, by: Instant) -> Option<Vec<u8>> {
     let rest = len.checked_sub(1).filter(|n| *n <= MAX_REPLY)?;
     let mut body = vec![0u8; rest];
-    stream.read_exact(&mut body).ok()?;
+    Timed { stream, by }.read_exact(&mut body).ok()?;
     Some(body)
 }
 
-fn round_trip(stream: &mut TcpStream) -> Option<u32> {
+fn round_trip(stream: &mut TcpStream, by: Instant) -> Option<u32> {
     let mut body = vec![1];
     body.extend_from_slice(&[0; 8]);
     let start = Instant::now();
     stream.write_all(&packet(&body)).ok()?;
-    read_varint(stream)?;
-    (read_varint(stream)? == 1).then(|| u32::try_from(start.elapsed().as_millis()).unwrap_or(u32::MAX))
+    let mut timed = Timed { stream, by };
+    read_varint(&mut timed)?;
+    (read_varint(&mut timed)? == 1).then(|| u32::try_from(start.elapsed().as_millis()).unwrap_or(u32::MAX))
 }
 
 fn parse(json: &[u8]) -> Option<Status> {
@@ -265,5 +308,74 @@ mod tests {
         assert!(query(&full_server("not json".into()), None).is_none());
         let closed = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
         assert!(query(&closed.to_string(), None).is_none());
+    }
+
+    fn dripping_server() -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            let Ok((mut s, _)) = listener.accept() else { return };
+            let mut request = [0u8; 64];
+            let _ = s.read(&mut request);
+            let mut reply = Vec::new();
+            varint(&mut reply, 100_000);
+            reply.push(0);
+            reply.extend(std::iter::repeat_n(b' ', 99_000));
+            for byte in reply.into_iter().take(100) {
+                if s.write_all(&[byte]).is_err() {
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(100));
+            }
+        });
+        format!("127.0.0.1:{port}")
+    }
+
+    #[test]
+    fn a_server_that_drips_bytes_is_given_up_at_the_deadline() {
+        let start = Instant::now();
+        assert!(query_within(&dripping_server(), None, Duration::from_millis(700)).is_none());
+        assert!(start.elapsed() < Duration::from_millis(2500), "took {:?}", start.elapsed());
+    }
+
+    fn png(side: u32) -> Vec<u8> {
+        let image = image::RgbaImage::from_pixel(side, side, image::Rgba([1, 2, 3, 255]));
+        let mut out = std::io::Cursor::new(Vec::new());
+        image.write_to(&mut out, ImageFormat::Png).unwrap();
+        out.into_inner()
+    }
+
+    fn chunk(out: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {
+        out.extend_from_slice(&(data.len() as u32).to_be_bytes());
+        let mut crc = 0xffff_ffffu32;
+        for byte in kind.iter().chain(data) {
+            crc ^= u32::from(*byte);
+            for _ in 0..8 {
+                crc = if crc & 1 == 1 { crc >> 1 ^ 0xedb8_8320 } else { crc >> 1 };
+            }
+        }
+        out.extend_from_slice(kind);
+        out.extend_from_slice(data);
+        out.extend_from_slice(&(!crc).to_be_bytes());
+    }
+
+    #[test]
+    fn an_icon_is_decoded_only_up_to_64_pixels() {
+        assert_eq!(icon(&png(64)).map(|(w, h, rgba)| (w, h, rgba.len())), Some((64, 64, 64 * 64 * 4)));
+        assert!(icon(&png(65)).is_none());
+        assert!(icon(&png(128)).is_none());
+        assert!(icon(b"not a png").is_none());
+    }
+
+    #[test]
+    fn a_huge_icon_header_is_refused_before_anything_is_allocated() {
+        let mut header = Vec::new();
+        header.extend_from_slice(&22000u32.to_be_bytes());
+        header.extend_from_slice(&22000u32.to_be_bytes());
+        header.extend_from_slice(&[8, 6, 0, 0, 0]);
+        let mut bomb = vec![0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a];
+        chunk(&mut bomb, b"IHDR", &header);
+        chunk(&mut bomb, b"IDAT", &[]);
+        assert!(icon(&bomb).is_none());
     }
 }
