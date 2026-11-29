@@ -21,8 +21,12 @@ use super::{instance, keychain, modrinth, net, store};
 pub const HEADLESS_SINCE: &str = "0.10.0-beta.8";
 /// The first version that keeps every secret in one keychain item on macOS.
 pub const POOLED_SINCE: &str = "0.10.0-beta.11";
-/// The first version after 0.9; older ones drop fields, history events and ledger columns they do not know.
-pub const FIELDS_SINCE: &str = "0.10.0-beta.1";
+/// The first version that reads history entries of every kind; older ones read none of a history holding a newer kind.
+pub const HISTORY_SINCE: &str = "0.10.0-beta.12";
+/// The first version that reads mod ledger lines with size and time; older ones skip such lines.
+pub const LEDGER_SINCE: &str = "0.10.0-beta.12";
+/// The first release after this one; fields only this one knows count as new in it.
+const NEXT: &str = "1.0.0-rc.1";
 
 const BATCHES: &str = "batches";
 const PARKED: &str = ".parked";
@@ -30,10 +34,21 @@ const STASH: &str = "rollback-kept.json";
 const BATCH_FILE: &str = "batch.json";
 const SETTINGS_FILE: &str = "settings.json";
 const WINDOW_FILE: &str = "window.json";
-const BATCH_FIELDS: &[&[&str]] = &[&["headless_version"], &["mode"], &["conduct"], &["screenshots"], &["packs"], &["after_death"]];
-const INSTANCE_FIELDS: &[&[&str]] = &[&["options", "hide_login"]];
-const SETTINGS_FIELDS: &[&[&str]] = &[&["notifications", "nearby"]];
-const WINDOW_FIELDS: &[&[&str]] = &[&["sidebar_width"], &["rail"], &["chat_open"], &["chat_width"]];
+const DAMAGED: &str = "rollback-kept.damaged.json";
+const BATCH_FIELDS: Fields = &[
+    (&["headless_version"], HEADLESS_SINCE),
+    (&["mode"], "0.10.0-beta.7"),
+    (&["conduct"], "0.10.0-beta.7"),
+    (&["screenshots"], "0.10.0-beta.7"),
+    (&["packs"], "0.10.0-beta.7"),
+    (&["after_death"], "0.10.0-beta.12"),
+];
+const INSTANCE_FIELDS: Fields = &[(&["options", "hide_login"], "0.10.0-beta.10")];
+const SETTINGS_FIELDS: Fields = &[(&["notifications", "nearby"], NEXT)];
+const WINDOW_FIELDS: Fields = &[(&["sidebar_width"], "0.10.0-beta.2"), (&["rail"], "0.10.0-beta.2"), (&["chat_open"], "0.10.0-beta.6"), (&["chat_width"], "0.10.0-beta.8")];
+
+/// Fields an older version drops when it saves the file, each as its path and the first version that keeps it.
+type Fields = &'static [(&'static [&'static str], &'static str)];
 
 /// What the older version would drop when it saves, kept until this version starts again.
 #[derive(Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -72,8 +87,8 @@ pub fn park(root: &Path, to: &str) -> Result<()> {
     if !problems.is_empty() {
         bail!(instance::Final(problems.join("\n")));
     }
-    if release::is_newer(FIELDS_SINCE, to) {
-        stash(root)?;
+    stash(root, to)?;
+    if release::is_newer(LEDGER_SINCE, to) {
         for dir in instance_dirs(root)? {
             modrinth::plain_ledger(&dir)?;
         }
@@ -94,12 +109,10 @@ pub fn restore(root: &Path) -> Vec<String> {
     problems
 }
 
-fn stash(root: &Path) -> Result<()> {
+fn stash(root: &Path, to: &str) -> Result<()> {
     let mut kept = Stash::default();
     for (folder, value) in batch_files(&root.join(BATCHES))? {
-        if !stranded(&folder, &value)
-            && let Some(part) = pick(&value, BATCH_FIELDS)
-        {
+        if let Some(part) = pick(&value, BATCH_FIELDS, to) {
             kept.batches.insert(folder, part);
         }
     }
@@ -107,20 +120,20 @@ fn stash(root: &Path) -> Result<()> {
     for dir in instance_dirs(root)? {
         let Some(value) = read_json(&dir.join(instance::FILE))? else { continue };
         let Some(id) = value.get("id").and_then(Value::as_str).map(str::to_owned) else { continue };
-        if let Some(part) = pick(&value, INSTANCE_FIELDS) {
+        if let Some(part) = pick(&value, INSTANCE_FIELDS, to) {
             kept.instances.insert(id.clone(), part);
         }
         for (game, path) in history_files(&dir) {
             let log = history::load(&path);
-            if log.iter().all(|e| known_to_old(e.kind)) {
+            if log.iter().all(|e| known_to(e.kind, to)) {
                 continue;
             }
-            readable.push((path, log.iter().filter(|e| known_to_old(e.kind)).cloned().collect::<Vec<Entry>>()));
+            readable.push((path, log.iter().filter(|e| known_to(e.kind, to)).cloned().collect::<Vec<Entry>>()));
             kept.histories.entry(id.clone()).or_default().insert(game, log.into_iter().collect());
         }
     }
-    kept.settings = read_json(&root.join(SETTINGS_FILE))?.and_then(|v| pick(&v, SETTINGS_FIELDS));
-    kept.window = read_json(&root.join(WINDOW_FILE))?.and_then(|v| pick(&v, WINDOW_FIELDS));
+    kept.settings = read_json(&root.join(SETTINGS_FILE))?.and_then(|v| pick(&v, SETTINGS_FIELDS, to));
+    kept.window = read_json(&root.join(WINDOW_FILE))?.and_then(|v| pick(&v, WINDOW_FIELDS, to));
     if kept.is_empty() {
         return Ok(());
     }
@@ -134,7 +147,11 @@ fn stash(root: &Path) -> Result<()> {
 fn unstash(root: &Path) -> Result<()> {
     let path = root.join(STASH);
     let Some(bytes) = read(&path)? else { return Ok(()) };
-    let kept: Stash = serde_json::from_slice(&bytes).with_context(|| format!("{} is damaged; it was left untouched", path.display()))?;
+    let Ok(kept) = serde_json::from_slice::<Stash>(&bytes) else {
+        let aside = root.join(DAMAGED);
+        fs::rename(&path, &aside).with_context(|| format!("cannot move {} aside", path.display()))?;
+        bail!("{} was damaged and now lies at {}", STASH, aside.display());
+    };
     for (id, part) in &kept.batches {
         fill_file(&root.join(BATCHES).join(id).join(BATCH_FILE), part)?;
     }
@@ -192,6 +209,9 @@ fn unpark_batches(root: &Path) -> Vec<String> {
     let mut problems = Vec::new();
     for entry in entries.filter_map(Result::ok) {
         let folder = entry.file_name().to_string_lossy().into_owned();
+        if !instance::valid_id(&folder) || !entry.path().is_dir() {
+            continue;
+        }
         let name = read_json(&entry.path().join(BATCH_FILE)).ok().flatten().map_or_else(|| folder.clone(), |v| name_of(&v, &folder));
         let to = batches.join(&folder);
         if fs::symlink_metadata(&to).is_ok() {
@@ -213,11 +233,13 @@ fn stranded(folder: &str, value: &Value) -> bool {
     instance::valid_id(folder) && value.get("id").and_then(Value::as_str) == Some(folder) && !filled("instance_id") && !filled("game_version")
 }
 
-fn known_to_old(kind: Kind) -> bool {
-    match kind {
-        Kind::Connected | Kind::Disconnected | Kind::Kicked | Kind::Banned | Kind::Crashed => true,
-        Kind::StartFailed | Kind::Died | Kind::Respawned => false,
-    }
+/// Whether version `to` reads history entries of `kind`.
+fn known_to(kind: Kind, to: &str) -> bool {
+    let since = match kind {
+        Kind::Connected | Kind::Disconnected | Kind::Kicked | Kind::Banned | Kind::Crashed => return true,
+        Kind::StartFailed | Kind::Died | Kind::Respawned => HISTORY_SINCE,
+    };
+    !release::is_newer(since, to)
 }
 
 fn merge_history(game: &Path, kept: &[Entry]) -> Result<()> {
@@ -245,10 +267,13 @@ fn name_of(value: &Value, folder: &str) -> String {
     value.get("name").and_then(Value::as_str).unwrap_or(folder).to_owned()
 }
 
-/// The fields at `fields` that `value` has, as an object of only those; `None` when it has none.
-fn pick(value: &Value, fields: &[&[&str]]) -> Option<Value> {
+/// The fields at `fields` that `value` has and version `to` drops, as an object of only those; `None` when there are none.
+fn pick(value: &Value, fields: Fields, to: &str) -> Option<Value> {
     let mut out = Map::new();
-    for path in fields {
+    for (path, since) in fields {
+        if !release::is_newer(since, to) {
+            continue;
+        }
         let Some((last, parents)) = path.split_last() else { continue };
         let Some(found) = path.iter().try_fold(value, |v, key| v.get(key)) else { continue };
         let mut at = &mut out;

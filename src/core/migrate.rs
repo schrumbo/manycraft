@@ -29,7 +29,7 @@ pub struct Report {
     pub problems: Vec<String>,
 }
 
-/// Puts back what going back to an older version set aside, moves every batch that still holds its own version, mods
+/// Puts back what going back to an older version set aside, unless a helper is installing right now, moves every batch that still holds its own version, mods
 /// and config into an instance of the same id, then every instance still in a folder named after its id into one named
 /// after the instance, once per process. Nothing moves
 /// while a game of it runs or a cleanup holds the shared files; that waits for the next start.
@@ -39,7 +39,13 @@ pub fn run() -> Report {
         return Report::default();
     }
     let root = paths::data_dir();
-    let restored = super::rollback::restore(&root);
+    if super::updater::install::installing() {
+        return Report::default();
+    }
+    let mut restored = super::rollback::restore(&root);
+    if let Err(e) = super::keychain::resume() {
+        restored.push(format!("{e:#}"));
+    }
     let mut report = run_in(&root);
     if report.problems.is_empty() {
         let moved = folders::migrate_in(&paths::instances_dir(), &folders::running);

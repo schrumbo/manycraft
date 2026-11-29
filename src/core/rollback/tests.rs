@@ -225,7 +225,7 @@ fn every_step_repeats_harmlessly_so_a_crash_between_two_loses_nothing() {
     let h = home();
     let batches = loaded(&h.root);
     let history = fs::read(h.game_dir.join(history::FILE)).unwrap();
-    stash(&h.root).unwrap();
+    stash(&h.root, OLD).unwrap();
     park(&h.root, OLD).unwrap();
     assert!(restore(&h.root).is_empty());
     assert_eq!(loaded(&h.root), batches);
@@ -294,18 +294,65 @@ fn a_clash_keeps_the_parked_batch_aside_and_says_so() {
 }
 
 #[test]
-fn newer_versions_get_only_what_they_lack() {
-    assert!(release::is_newer(HEADLESS_SINCE, OLD) && release::is_newer(POOLED_SINCE, OLD) && release::is_newer(FIELDS_SINCE, OLD));
+fn each_version_gets_set_aside_only_what_it_cannot_keep() {
+    assert!(release::is_newer(HEADLESS_SINCE, OLD) && release::is_newer(POOLED_SINCE, OLD) && release::is_newer(HISTORY_SINCE, OLD));
     assert!(!release::is_newer(HEADLESS_SINCE, "0.10.0-beta.10") && release::is_newer(POOLED_SINCE, "0.10.0-beta.10"));
-    assert!(release::is_newer(HEADLESS_SINCE, "0.10.0-beta.7") && !release::is_newer(FIELDS_SINCE, "0.10.0-beta.7"));
+    assert!(release::is_newer(NEXT, "0.10.0-beta.12") && !release::is_newer(NEXT, NEXT) && !release::is_newer(NEXT, "1.0.0"));
     let h = home();
     let before = files(&h.root);
-    park(&h.root, "0.10.0-beta.12").unwrap();
-    park(&h.root, "0.10.0-beta.8").unwrap();
+    let ledger = rel(&h.root, &h.instance_dir.join("mods.managed"));
+    let history = rel(&h.root, &h.game_dir.join(history::FILE));
+    let kept = || serde_json::from_slice::<Stash>(&fs::read(h.root.join(STASH)).unwrap()).unwrap();
+    park(&h.root, NEXT).unwrap();
     assert_eq!(files(&h.root), before);
+    park(&h.root, "0.10.0-beta.12").unwrap();
+    let stash = kept();
+    assert_eq!(stash.settings, Some(serde_json::json!({"notifications": {"nearby": true}})));
+    assert!(stash.batches.is_empty() && stash.instances.is_empty() && stash.window.is_none() && stash.histories.is_empty());
+    let mut now = files(&h.root);
+    now.remove(STASH);
+    assert_eq!(now, before);
+    park(&h.root, "0.10.0-beta.11").unwrap();
+    let stash = kept();
+    assert_eq!(stash.batches[&h.game.id], serde_json::json!({"after_death": "wait"}));
+    assert!(stash.instances.is_empty() && stash.window.is_none() && stash.histories.len() == 1);
+    let now = files(&h.root);
+    assert!(now[&ledger] != before[&ledger] && now[&history] != before[&history]);
+    assert!(!h.root.join(BATCHES).join(PARKED).exists());
+    park(&h.root, "0.10.0-beta.9").unwrap();
+    assert_eq!(kept().instances[&h.instance.id], serde_json::json!({"options": {"hide_login": true}}));
     park(&h.root, "0.10.0-beta.7").unwrap();
-    assert!(h.root.join(BATCHES).join(PARKED).join(&h.headless.id).is_dir() && !h.root.join(STASH).exists());
-    assert_eq!(fs::read(h.game_dir.join(history::FILE)).unwrap(), before[&rel(&h.root, &h.game_dir.join(history::FILE))]);
+    assert_eq!(kept().window, Some(serde_json::json!({"chat_width": 300.0})));
+    assert!(h.root.join(BATCHES).join(PARKED).join(&h.headless.id).is_dir());
+    assert!(restore(&h.root).is_empty());
+    let mut after = files(&h.root);
+    let mut expected = before;
+    after.remove(&ledger);
+    expected.remove(&ledger);
+    assert_eq!(after, expected);
+}
+
+#[test]
+fn a_damaged_stash_moves_aside_once_and_going_back_works_again() {
+    let h = home();
+    fs::write(h.root.join(STASH), "{").unwrap();
+    assert_eq!(restore(&h.root).len(), 1);
+    assert_eq!(fs::read(h.root.join(DAMAGED)).unwrap(), b"{");
+    assert!(restore(&h.root).is_empty());
+    park(&h.root, OLD).unwrap();
+}
+
+#[test]
+fn stray_files_among_the_parked_batches_stay_where_they_are() {
+    let h = home();
+    park(&h.root, OLD).unwrap();
+    let parked = h.root.join(BATCHES).join(PARKED);
+    fs::write(parked.join(".DS_Store"), "x").unwrap();
+    fs::write(h.root.join(BATCHES).join(".DS_Store"), "y").unwrap();
+    assert!(restore(&h.root).is_empty());
+    assert!(h.root.join(BATCHES).join(&h.headless.id).is_dir());
+    park(&h.root, OLD).unwrap();
+    assert!(restore(&h.root).is_empty());
 }
 
 #[test]
@@ -320,13 +367,14 @@ fn an_empty_or_missing_home_is_nothing_to_do() {
 #[test]
 fn pick_and_fill_touch_only_the_named_fields() {
     let value = serde_json::json!({"a": 1, "options": {"hide_login": true, "java": "x"}});
-    let part = pick(&value, &[&["options", "hide_login"], &["gone"]]).unwrap();
+    let part = pick(&value, &[(&["options", "hide_login"], "0.10.0-beta.10"), (&["gone"], "0.10.0-beta.10"), (&["a"], "0.9.0")], OLD).unwrap();
     assert_eq!(part, serde_json::json!({"options": {"hide_login": true}}));
     let mut saved = serde_json::json!({"a": 2});
     assert!(fill(&mut saved, &part));
     assert_eq!(saved, serde_json::json!({"a": 2, "options": {"hide_login": true}}));
     assert!(!fill(&mut saved, &part));
-    assert_eq!(pick(&value, &[&["b"]]), None);
+    assert_eq!(pick(&value, &[(&["b"], "0.10.0-beta.10")], OLD), None);
+    assert_eq!(pick(&value, &[(&["options", "hide_login"], "0.10.0-beta.10")], "0.10.0-beta.10"), None);
 }
 
 fn copy_tree(from: &Path, to: &Path) {

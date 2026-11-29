@@ -11,6 +11,7 @@ use super::account::KEYCHAIN_SERVICE;
 use super::lock;
 
 const POOL: &str = "secrets";
+const HANDED_BACK: &str = "secrets.handed-back";
 const LOCK_WAIT: Duration = Duration::from_secs(10);
 
 static SHARED: Pool<Keyring> = Pool { shelf: Keyring, turn: Mutex::new(()), lock: shared_lock };
@@ -36,9 +37,18 @@ pub fn delete(name: &str) -> Result<()> {
 }
 
 /// Puts every secret of the shared item back into an item of its own, as versions before the shared item read them,
-/// then removes the shared item, so the next read of each secret moves it in again.
+/// then removes the shared item. Until [`resume`], every Manycraft reads and writes each secret in its own item only.
 pub fn unpool() -> Result<()> {
     SHARED.unpool()
+}
+
+/// Uses the shared item again after [`unpool`]: the next read of each secret moves it in from its own item, where an
+/// older version may have refreshed it. Nothing to do when nothing was handed back.
+pub fn resume() -> Result<()> {
+    if !pooled() {
+        return Ok(());
+    }
+    SHARED.resume()
 }
 
 trait Shelf {
@@ -83,6 +93,9 @@ struct Pool<S> {
 impl<S: Shelf> Pool<S> {
     fn get(&self, name: &str) -> Result<Option<String>> {
         let _turn = self.turn()?;
+        if self.handed_back()? {
+            return self.shelf.get(name);
+        }
         let mut map = self.load()?;
         if let Some(value) = map.remove(name) {
             return Ok(Some(value));
@@ -95,6 +108,9 @@ impl<S: Shelf> Pool<S> {
 
     fn set(&self, name: &str, value: &str) -> Result<()> {
         let _turn = self.turn()?;
+        if self.handed_back()? {
+            return self.shelf.set(name, value);
+        }
         let mut map = self.load()?;
         if map.get(name).is_some_and(|v| v == value) {
             return Ok(());
@@ -119,7 +135,21 @@ impl<S: Shelf> Pool<S> {
         for (name, value) in &map {
             self.shelf.set(name, value)?;
         }
+        self.shelf.set(HANDED_BACK, "1")?;
         self.shelf.delete(POOL)
+    }
+
+    fn resume(&self) -> Result<()> {
+        let _turn = self.turn()?;
+        if !self.handed_back()? {
+            return Ok(());
+        }
+        self.shelf.delete(POOL)?;
+        self.shelf.delete(HANDED_BACK)
+    }
+
+    fn handed_back(&self) -> Result<bool> {
+        Ok(self.shelf.get(HANDED_BACK)?.is_some())
     }
 
     fn turn(&self) -> Result<(MutexGuard<'_, ()>, Option<lock::Guard>)> {
@@ -307,13 +337,21 @@ mod tests {
         p.set("phone-ntfy", "n").unwrap();
         p.unpool().unwrap();
         let items = s.items.borrow().clone();
-        assert_eq!(items, BTreeMap::from([("a".into(), "fresh".into()), ("a.session".into(), "s".into()), ("phone-ntfy".into(), "n".into())]));
+        assert_eq!(items, BTreeMap::from([("a".into(), "fresh".into()), ("a.session".into(), "s".into()), ("phone-ntfy".into(), "n".into()), (HANDED_BACK.into(), "1".into())]));
         p.unpool().unwrap();
         assert_eq!(*s.items.borrow(), items, "a second run after a crash changes nothing");
         s.items.borrow_mut().insert("a".into(), "refreshed by the older version".into());
         assert_eq!(p.get("a").unwrap().as_deref(), Some("refreshed by the older version"));
+        p.set("a.session", "s2").unwrap();
+        assert!(!s.items.borrow().contains_key(POOL), "a Manycraft still running after the hand back never fills the shared item again");
+        assert_eq!(s.items.borrow()["a.session"], "s2");
+        s.items.borrow_mut().insert(POOL.into(), r#"{"a":"stale"}"#.into());
+        p.resume().unwrap();
+        p.resume().unwrap();
+        assert_eq!(p.get("a").unwrap().as_deref(), Some("refreshed by the older version"));
         assert_eq!(p.get("phone-ntfy").unwrap().as_deref(), Some("n"));
         assert_eq!(shared(&s)["a"], "refreshed by the older version");
+        assert!(!s.items.borrow().contains_key(HANDED_BACK));
     }
 
     #[test]
