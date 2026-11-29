@@ -16,7 +16,7 @@ mod content;
 mod gallery;
 mod project;
 
-use super::instance::{self, Load, body_max, problem_view};
+use super::instance::{Load, body_max, problem_view};
 use crate::core::batch::ModRef;
 use crate::core::i18n::{clock, date, tr, trf};
 use crate::core::instance::{Instance, Loader};
@@ -37,7 +37,7 @@ use crate::view::kit::segmented::{Segment, Segmented};
 use crate::view::kit::select::Select;
 use crate::view::kit::sheet::{Card, Primary};
 use crate::view::kit::switch::Switch;
-use crate::view::kit::text::{caption, line, para, strong};
+use crate::view::kit::text::{caption, line, para};
 use crate::view::kit::progress::Tally;
 use crate::view::kit::{after, at_least, button_focused, off_ui, toast, use_theme};
 use crate::view::install::{self, Source};
@@ -2837,7 +2837,8 @@ impl Component for ResultRow {
             Color::TRANSPARENT
         };
         let click = on_row.clone();
-        let row = rect()
+        
+        rect()
             .width(Size::fill())
             .height(Size::px(row_h(self.facts.kind)))
             .padding((0., space::M))
@@ -2863,8 +2864,7 @@ impl Component for ResultRow {
                 rect().width(Size::px(PACK_TRAIL_W)).horizontal().main_align(Alignment::End).child(trail_view(&t, &self.flow, &press_hit, &trail, Some(ix), None)).into_element()
             } else {
                 trail_view(&t, &self.flow, &press_hit, &trail, Some(ix), None)
-            });
-        row
+            })
     }
 }
 

@@ -7,7 +7,6 @@ use crate::core::i18n::{tr, trf};
 use crate::view::commands::Command;
 use crate::view::icons::{Icon, icon};
 use crate::view::install::{self, Stage};
-use crate::view::instance::Tab;
 use crate::view::kit::badge::dot;
 use crate::view::kit::button::Button;
 use crate::view::kit::menu::{self, Item, Menu};

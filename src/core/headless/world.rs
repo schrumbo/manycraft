@@ -1050,7 +1050,7 @@ mod tests {
         assert_eq!(relit[0].1.block.keys().copied().collect::<Vec<_>>(), [3, 4]);
         let mut all = light_update(-3, -1, &[], &[0xFF, 0xFF, 0x03], 0, 18);
         w.light(&mut In::new(&all)).unwrap();
-        all.truncate(0);
+        all.clear();
         assert_eq!(w.snapshot(-40.0, -10.0, 0).relit[0].1.block.len(), 18);
     }
 

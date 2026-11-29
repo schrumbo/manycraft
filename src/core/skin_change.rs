@@ -542,7 +542,7 @@ mod tests {
         let good = dir.path().join("good.png");
         std::fs::write(&good, skin(64, 32)).unwrap();
         let (bytes, image) = read_png(&good).unwrap();
-        assert_eq!((bytes.len() > 0, image.height()), (true, 32));
+        assert_eq!((!bytes.is_empty(), image.height()), (true, 32));
         let big = dir.path().join("big.png");
         std::fs::write(&big, vec![0; MAX_PNG as usize + 1]).unwrap();
         assert_eq!(read_png(&big).unwrap_err().downcast_ref::<SkinError>(), Some(&SkinError::TooLarge));

@@ -12,8 +12,8 @@ use super::raster::{Target, Vertex};
 use super::scene::View;
 
 const MODELS: &[u8] = include_bytes!("models.bin");
-const LIGHT_0: [f32; 3] = [0.16169041, 0.80845207, -0.56591645];
-const LIGHT_1: [f32; 3] = [-0.16169041, 0.80845207, 0.56591645];
+const LIGHT_0: [f32; 3] = [0.16169041, 0.80845207, -0.565_916_5];
+const LIGHT_1: [f32; 3] = [-0.16169041, 0.80845207, 0.565_916_5];
 
 /// One corner of a model polygon: position in pixels (y down) and texture coordinates as a fraction of the sheet.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]

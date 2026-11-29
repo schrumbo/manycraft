@@ -277,11 +277,11 @@ impl Component for Updates {
         let ui = store.ui;
         let mut load = use_state(|| Load::Loading);
         let mut chosen = use_state(HashSet::<String>::new);
-        let mut open = use_state(HashSet::<String>::new);
+        let open = use_state(HashSet::<String>::new);
         let applying = use_state(|| false);
         let tally = use_hook(Tally::default);
         let error = use_state(|| None::<Problem>);
-        let mut details = use_state(|| false);
+        let details = use_state(|| false);
         let mut asked = use_state(|| 0u32);
 
         let source = self.id.clone();

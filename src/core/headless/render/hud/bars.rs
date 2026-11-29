@@ -27,7 +27,7 @@ fn item(c: &mut Canvas, art: &Art, stack: &Stack, x: i32, y: i32) {
     if stack.count <= 0 {
         return;
     }
-    let px = (16 * c.scale) as u32;
+    let px = 16 * c.scale;
     let img = icon(art, stack, px);
     let s = c.scale as i32;
     for (ix, iy, p) in img.enumerate_pixels() {

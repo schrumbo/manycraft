@@ -9,7 +9,6 @@ use super::super::model::{Model, Phase};
 use super::super::phase::{self, Why};
 use super::super::session::Timer;
 use super::go;
-use crate::core::batch;
 use crate::core::ipc::{Offer, ToMod};
 
 /// How wide a screenshot of a game without a window is: 1280 × 720, sharp enough to keep.

@@ -82,7 +82,7 @@ pub(super) fn fetched(input: &str, origin: Origin, from: Option<String>) -> Resu
     }
     let png = crate::core::skin_change::png(&variant(input))?;
     let name = input.rsplit('/').next().filter(|s| !s.is_empty()).unwrap_or(input).trim_end_matches(".png").to_owned();
-    Ok(Fetched { png, model: if input.len() % 2 == 0 { Model::Classic } else { Model::Slim }, name, origin, from })
+    Ok(Fetched { png, model: if input.len().is_multiple_of(2) { Model::Classic } else { Model::Slim }, name, origin, from })
 }
 
 pub(super) fn outfit(account: &Account, step: &dyn Fn(Step)) -> Result<Outfit> {

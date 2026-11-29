@@ -42,12 +42,11 @@ pub(super) fn default_roots(data: Option<PathBuf>, config: Option<PathBuf>, home
             roots.push(home.join(FLATPAK));
         }
     }
-    if cfg!(windows) {
-        if let Some(local) = dirs::data_local_dir() {
+    if cfg!(windows)
+        && let Some(local) = dirs::data_local_dir() {
             roots.push(local.join("MultiMC"));
             roots.push(local.join("Programs/ModrinthApp"));
         }
-    }
     roots.retain(|r| r.is_dir());
     roots
 }

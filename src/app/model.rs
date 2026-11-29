@@ -12,7 +12,7 @@ use crate::core::fleet::{self, Target};
 use crate::core::history::{self, Entry};
 use crate::core::instance::Instance;
 use crate::core::i18n::{tr, trf};
-use crate::core::ipc::{ChatOutcome, ChatRefusal, MapPicture, Menu, Offer, Titles};
+use crate::core::ipc::{ChatRefusal, MapPicture, Menu, Offer, Titles};
 use crate::core::proxy::Fault;
 use crate::core::shots::Moment;
 

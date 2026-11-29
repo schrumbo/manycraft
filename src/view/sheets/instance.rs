@@ -28,12 +28,12 @@ use crate::view::kit::sheet::{self, Card, Primary};
 use crate::view::kit::progress::placeholder;
 use crate::view::kit::stepper::{Stepper, Typing};
 use crate::view::kit::switch::{Switch, SwitchLabel};
-use crate::view::kit::text::{line, mono, para};
+use crate::view::kit::text::{mono, para};
 use crate::view::kit::{off_ui, toast, use_theme};
 use crate::view::settings::remember_all_versions;
 use crate::view::sheets::import;
 use crate::view::store::{Store, use_store};
-use crate::view::theme::{Theme, control, font, frame, iconsize, space};
+use crate::view::theme::{Theme, font, frame, iconsize, space};
 use crate::view::ui::Page;
 
 /// The width of the new-instance sheet on all its tabs.

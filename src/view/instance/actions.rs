@@ -17,7 +17,7 @@ use crate::view::kit::{Live, off_ui, toast};
 use crate::view::native;
 use crate::view::store::Store;
 use crate::view::theme::frame;
-use crate::view::ui::{Filter, Page};
+use crate::view::ui::Page;
 
 /// An action on an instance, with why it is unavailable.
 pub struct Action {

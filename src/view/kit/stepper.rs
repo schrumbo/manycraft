@@ -107,7 +107,7 @@ impl Component for Stepper {
             }
         };
         let side = |glyph: Icon, enabled: bool, to: i64, tip: String| {
-            let mut set = set.clone();
+            let set = set.clone();
             Side { glyph, enabled, tip, on_press: EventHandler::new(move |_| {
                 a11y.request_focus();
                 set(to);
@@ -118,7 +118,7 @@ impl Component for Stepper {
             None if self.unit.is_empty() => value.to_string(),
             None => format!("{value} {}", self.unit),
         };
-        let mut keys = set.clone();
+        let keys = set.clone();
         let mut s = rect()
             .a11y_id(a11y)
             .a11y_focusable(live)
@@ -238,7 +238,7 @@ impl Component for Typed {
             }
         };
         let side = |glyph: Icon, enabled: bool, to: i64, tip: String| {
-            let mut set = step_by.clone();
+            let set = step_by.clone();
             Side { glyph, enabled, tip, on_press: EventHandler::new(move |_| set(to)) }
         };
         let (up, down) = (step_by.clone(), step_by.clone());

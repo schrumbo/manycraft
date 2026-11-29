@@ -425,7 +425,7 @@ mod tests {
         let fx = report(&mut m, &s, message(&key, FromMod::Hotkey { action: HotkeyAction::Grid }));
         assert!(!fx.iter().any(|e| matches!(e, Effect::Show { .. } | Effect::Send { .. } | Effect::ShowManager)), "its hotkeys switch and hide nothing");
         m.games.get_mut(&key).unwrap().phase = Phase::Menu;
-        let fx = report(&mut m, &s, state(&key, crate::core::ipc::StateKind::Disconnected, Some("mc.example"), Some(crate::core::ipc::DisconnectCause::Banned)));
+        let _fx = report(&mut m, &s, state(&key, crate::core::ipc::StateKind::Disconnected, Some("mc.example"), Some(crate::core::ipc::DisconnectCause::Banned)));
         assert!(m.session.alerts.is_empty() && m.session.phone.next_due().is_none(), "its trouble shows on its instance page, not as an alert or on the phone");
         m.games.get_mut(&key).unwrap().phase = Phase::Playing { server: "mc.example".into(), since: std::time::Instant::now() };
         report(&mut m, &s, state(&key, crate::core::ipc::StateKind::Disconnected, Some("mc.example"), Some(crate::core::ipc::DisconnectCause::ServerDown)));

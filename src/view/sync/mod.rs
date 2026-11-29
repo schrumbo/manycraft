@@ -117,7 +117,7 @@ impl Component for SyncPage {
         }
         let running = running(&who);
         let any_running = !running.is_empty();
-        let mut change = move |kind: Option<Kind>, on: bool| {
+        let change = move |kind: Option<Kind>, on: bool| {
             if *busy.peek() {
                 return;
             }

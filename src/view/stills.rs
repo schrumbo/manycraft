@@ -41,7 +41,7 @@ impl Stills {
                 while let Ok(job) = wanted.recv() {
                     match job {
                         Job::Save(key, width, height, rgba) => {
-                            let bgra: Vec<u8> = rgba.chunks_exact(4).flat_map(|p| [p[2], p[1], p[0], p[3]]).collect();
+                            let bgra: Vec<u8> = rgba.as_chunks::<4>().0.iter().flat_map(|p| [p[2], p[1], p[0], p[3]]).collect();
                             if let Err(e) = still::save(&key, width, height, &bgra) {
                                 eprintln!("still: {e:#}");
                             }

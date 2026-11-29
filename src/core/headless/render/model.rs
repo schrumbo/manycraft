@@ -233,7 +233,7 @@ fn vec3(v: Option<&Value>) -> Option<[f32; 3]> {
     Some([a.first()?.as_f64()? as f32, a.get(1)?.as_f64()? as f32, a.get(2)?.as_f64()? as f32])
 }
 
-fn texture<'a>(chain: &[&'a Value], name: &str) -> Option<String> {
+fn texture(chain: &[&Value], name: &str) -> Option<String> {
     let mut name = name.to_string();
     for _ in 0..MAX_PARENTS {
         let Some(key) = name.strip_prefix('#') else { return Some(strip(&name).to_string()) };

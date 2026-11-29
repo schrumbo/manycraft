@@ -634,7 +634,7 @@ impl Component for Packs {
             let empty = centered(&t, if kind == Kind::Shader { Icon::Sparkles } else { Icon::Palette }, text, body, [add, from_file]);
             let page = match hint {
                 None => empty,
-                Some(name) => page::column().height(Size::fill()).spacing(space::S).content(Content::flex()).child(loader_bar(&name)).child(rect().width(Size::fill()).height(Size::flex(1.)).child(empty)).into_element(),
+                Some(name) => page::column().height(Size::fill()).spacing(space::S).content(Content::flex()).child(loader_bar(name)).child(rect().width(Size::fill()).height(Size::flex(1.)).child(empty)).into_element(),
             };
             return drop_zone(&t, dropping, ops.dropper(), page);
         }

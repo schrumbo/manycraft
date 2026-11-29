@@ -363,7 +363,7 @@ pub fn downloads_short(n: u64) -> String {
         ((n + unit / 2) / unit).to_string()
     } else {
         let tenths = (n * 10 + unit / 2) / unit;
-        if tenths % 10 == 0 { (tenths / 10).to_string() } else { format!("{}.{}", tenths / 10, tenths % 10) }
+        if tenths.is_multiple_of(10) { (tenths / 10).to_string() } else { format!("{}.{}", tenths / 10, tenths % 10) }
     };
     trf(key, &[&crate::core::i18n::decimal(number)])
 }

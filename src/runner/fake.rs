@@ -331,7 +331,7 @@ impl<P: Pixels> Sim<P> {
                 let speaker = (h >> 8) as usize % SPEAKERS.len();
                 let from = SPEAKERS[speaker];
                 let text = if unique { format!("{said} ({})", self.chat_n) } else { said.to_owned() };
-                let rank = if speaker % 3 == 0 { "§6[VIP]§r " } else { "" };
+                let rank = if speaker.is_multiple_of(3) { "§6[VIP]§r " } else { "" };
                 let runs = vec![Run { text: format!("{rank}<{from}> "), ..Run::default() }, Run { text: text.clone(), ..Run::default() }];
                 (ChatKind::Player, Some(from.to_owned()), text, runs)
             }

@@ -12,7 +12,6 @@ use super::memory::{Memory, Steps};
 use super::{Facts, snapshots, version_text};
 use crate::app::event::Event as AppEvent;
 use crate::core::i18n::{tr, trf};
-use crate::core::companion;
 use crate::core::install::Versions;
 use crate::core::instance::{Instance, Loader};
 use crate::core::javas::{Java, mismatch};

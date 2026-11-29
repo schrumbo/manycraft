@@ -205,7 +205,7 @@ fn a_kind_switched_off_while_a_game_runs_waits_for_its_next_start() {
     let (a, b) = (w.instance("A"), w.instance("B"));
     w.put(w.game(&a, "saves").join("W").join("level.dat"), "w");
     w.on(&a);
-    set_kind_in(&w.mother, &w.root, Kind::Saves, false, &[b.id.clone()]).unwrap();
+    set_kind_in(&w.mother, &w.root, Kind::Saves, false, std::slice::from_ref(&b.id)).unwrap();
     assert!(!is_link(&a.dir.join("games").join(ACCOUNT).join("saves")));
     w.start(&b);
     assert!(w.shared("saves").is_dir(), "the shared folder stays while a game may still use it");
@@ -248,7 +248,7 @@ fn a_leftover_shared_folder_moves_aside_at_a_new_setup() {
     let (a, b) = (w.instance("A"), w.instance("B"));
     w.put(a.dir.join("config").join("mod.toml"), "a=1");
     w.on(&a);
-    turn_off_in(&w.mother, &w.root, &[b.id.clone()]).unwrap();
+    turn_off_in(&w.mother, &w.root, std::slice::from_ref(&b.id)).unwrap();
     assert!(w.shared("config").is_dir(), "kept while a game runs");
     w.put(b.dir.join("config").join("b.toml"), "b=2");
     w.on(&b);
@@ -260,7 +260,7 @@ fn a_leftover_shared_folder_moves_aside_at_a_new_setup() {
 fn the_mother_cannot_be_chosen_while_it_runs() {
     let w = world();
     let a = w.instance("A");
-    let err = setup_in(&w.mother, &w.root, &a.id, &[a.id.clone()]).unwrap_err();
+    let err = setup_in(&w.mother, &w.root, &a.id, std::slice::from_ref(&a.id)).unwrap_err();
     assert!(err.to_string().contains("A"));
     assert!(!state::read(&w.mother).on);
 }
@@ -270,7 +270,7 @@ fn a_running_instance_follows_at_its_next_start() {
     let w = world();
     let (a, b) = (w.instance("A"), w.instance("B"));
     w.put(b.dir.join("config").join("own.toml"), "own");
-    setup_in(&w.mother, &w.root, &a.id, &[b.id.clone()]).unwrap();
+    setup_in(&w.mother, &w.root, &a.id, std::slice::from_ref(&b.id)).unwrap();
     assert!(!is_link(&b.dir.join("config")));
     w.start(&b);
     assert!(linked_to(&b.dir.join("config"), &w.shared("config")));

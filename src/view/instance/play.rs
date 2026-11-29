@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use freya::prelude::*;
 use uuid::Uuid;
 
-use super::{Ended, Facts, facts};
+use super::{Facts, facts};
 use crate::app::event::Event as AppEvent;
 use crate::app::meter::Meter;
 use crate::core::account::AccountKind;
@@ -93,7 +93,7 @@ impl Component for AccountChip {
             menu::open(store.ui, if menu_facts.accounts.len() >= ACCOUNTS_SEARCH_FROM { menu.searchable(tr("Account suchen")) } else { menu });
         };
         let keys_open = open.clone();
-        let mut press_open = open;
+        let press_open = open;
         let instead = f.solo.filter(|s| Some(*s) != f.pick).and_then(|s| {
             let who = f.name_of(s)?.to_owned();
             match f.busy_in(s) {
@@ -317,7 +317,7 @@ impl Component for Hero {
             Play::Starting { keys } => {
                 let waiting = keys.is_empty();
                 row.child(Button::new("instance.play", tr("Startet …")).busy(true).tall().disabled(Some(starting())))
-                    .child(Button::new("instance.cancel", tr("Abbrechen")).tall().disabled(waiting.then(|| starting())).on_press(move |_| stop_keys(store, keys.clone())))
+                    .child(Button::new("instance.cancel", tr("Abbrechen")).tall().disabled(waiting.then(starting)).on_press(move |_| stop_keys(store, keys.clone())))
                     .into_element()
             }
             Play::Running { raise, keys } => {
@@ -367,7 +367,7 @@ impl Component for Mini {
             Play::Idle => Button::icon(format!("{key}.play"), Icon::Play, trf("„%@“ spielen", &[&name])).primary().on_press(move |_| play_now(store, &id, pick)),
             Play::Installing(_) | Play::Starting { .. } => {
                 let keys = f.launching.clone();
-                Button::icon(format!("{key}.cancel"), Icon::Stop, trf("„%@“ abbrechen", &[&name])).disabled(keys.is_empty().then(|| starting())).on_press(move |_| stop_keys(store, keys.clone()))
+                Button::icon(format!("{key}.cancel"), Icon::Stop, trf("„%@“ abbrechen", &[&name])).disabled(keys.is_empty().then(starting)).on_press(move |_| stop_keys(store, keys.clone()))
             }
             Play::Running { keys, .. } => Button::icon(format!("{key}.stop"), Icon::Stop, trf("„%@“ stoppen", &[&name])).on_press(move |_| stop_keys(store, keys.clone())),
             Play::Stopping { key: game, overdue: true } => Button::icon(format!("{key}.stop"), Icon::Stop, trf("„%@“ sofort beenden · Nicht Gespeichertes geht verloren", &[&name])).danger().on_press(move |_| stop_keys(store, vec![game.clone()])),
@@ -407,6 +407,7 @@ pub fn empty_action(store: Store, f: &Facts, id: &str) -> Option<Button> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use super::super::Ended;
     use crate::core::instance::{Instance, Loader};
 
     fn facts() -> Facts {

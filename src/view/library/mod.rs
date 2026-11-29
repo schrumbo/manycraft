@@ -12,7 +12,9 @@ use freya::prelude::*;
 
 pub use self::card::{CARD_W, Wall};
 pub use self::groups::assign;
-pub use self::info::{Info, Infos, ago, use_infos};
+pub use self::info::{Infos, ago, use_infos};
+#[cfg(test)]
+pub use self::info::Info;
 use crate::core::i18n::{tr, trf};
 use crate::core::instance::{Instance, Loader};
 use crate::view::commands::{self, Command, Want};
@@ -434,7 +436,7 @@ mod tests {
 
     #[test]
     fn sorting_by_the_time_played_puts_the_newest_first_and_unplayed_last() {
-        let list = vec![made("A", "1.21", None), made("B", "1.21", None), made("C", "1.21", None)];
+        let list = [made("A", "1.21", None), made("B", "1.21", None), made("C", "1.21", None)];
         let now = SystemTime::now();
         let mut infos = HashMap::new();
         infos.insert(list[0].id.clone(), Info { played: Some(now - Duration::from_secs(900)), made: None });
@@ -446,14 +448,14 @@ mod tests {
 
     #[test]
     fn versions_sort_by_their_numbers_newest_first() {
-        let list = vec![made("A", "1.9", None), made("B", "1.21.4", None), made("C", "1.21", None)];
+        let list = [made("A", "1.9", None), made("B", "1.21.4", None), made("C", "1.21", None)];
         let infos: Infos = Rc::default();
         assert_eq!(names(&ordered(list.iter().collect(), Sort::Version, &infos)), ["B", "C", "A"]);
     }
 
     #[test]
     fn groups_run_alphabetically_then_ungrouped_then_the_quick_start() {
-        let list = vec![made("1", "1.21", None), made("2", "1.21", Some(QUICK)), made("3", "1.21", Some("technik")), made("4", "1.21", Some("Bau"))];
+        let list = [made("1", "1.21", None), made("2", "1.21", Some(QUICK)), made("3", "1.21", Some("technik")), made("4", "1.21", Some("Bau"))];
         let refs: Vec<&Instance> = list.iter().collect();
         let keys: Vec<String> = sections(&refs, true).into_iter().map(|s| s.key).collect();
         assert_eq!(keys, ["Bau", "technik", "", QUICK]);
@@ -461,10 +463,10 @@ mod tests {
 
     #[test]
     fn without_groups_or_with_grouping_off_the_library_is_one_run() {
-        let list = vec![made("1", "1.21", None), made("2", "1.21", None)];
+        let list = [made("1", "1.21", None), made("2", "1.21", None)];
         let refs: Vec<&Instance> = list.iter().collect();
         assert_eq!(sections(&refs, true).len(), 1);
-        let grouped = vec![made("1", "1.21", Some("x"))];
+        let grouped = [made("1", "1.21", Some("x"))];
         let refs: Vec<&Instance> = grouped.iter().collect();
         assert_eq!(sections(&refs, false).len(), 1);
         assert_eq!(sections(&refs, true)[0].key, "x");

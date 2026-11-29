@@ -9,7 +9,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, bail};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
@@ -1452,7 +1452,7 @@ mod tests {
                 *seed ^= *seed << 13;
                 *seed ^= *seed >> 7;
                 *seed ^= *seed << 17;
-                if *seed % 5 == 0 { 0xff } else { (*seed >> 24) as u8 }
+                if (*seed).is_multiple_of(5) { 0xff } else { (*seed >> 24) as u8 }
             })
             .collect()
     }
@@ -1726,7 +1726,7 @@ mod tests {
         let shared = Shared::new(&spec, tx);
         let mut link = shared.lock();
         link.phase = Phase::Play;
-        let mut seen = |link: &mut Link, health: f32, food: i32| {
+        let seen = |link: &mut Link, health: f32, food: i32| {
             playing(&shared, link, p::SET_HEALTH, &mut In::new(&self::health(health, food)), &[]).unwrap();
             rx.try_iter().filter_map(|e| if let Event::Message { message: FromMod::Vitals { health, food }, .. } = e { Some((health, food)) } else { None }).collect::<Vec<_>>()
         };

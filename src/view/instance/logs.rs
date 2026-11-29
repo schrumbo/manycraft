@@ -299,14 +299,14 @@ impl Component for Logs {
         let found = use_state(Found::none);
         let mut searching = use_state(|| 0u64);
         let mut find_open = use_state(|| false);
-        let mut find_epoch = use_state(|| 0u32);
+        let find_epoch = use_state(|| 0u32);
         let query = use_state(String::new);
         let mut copied = use_state(|| false);
         let mut narrow = use_state(|| false);
         let mut link_copied = use_state(|| false);
         let mut upload = use_state(|| None::<Upload>);
-        let mut upload_ask = use_state(|| 0u32);
-        let mut reload = use_state(|| 0u32);
+        let upload_ask = use_state(|| 0u32);
+        let reload = use_state(|| 0u32);
         let controller = use_scroll_controller(ScrollConfig::default);
         let mut wrap = use_state(|| true);
         let cols = use_state(|| 0usize);

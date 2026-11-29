@@ -267,7 +267,7 @@ mod tests {
     fn a_line_the_game_could_not_write_waits_again_and_goes_out_with_the_same_number() {
         let (mut m, _) = setup(Phase::Stopped, AccountKind::Offline, &[]);
         let a = game(&mut m, "a", playing());
-        say(&mut m, &[a.clone()], "hi".into(), &mut Vec::new());
+        say(&mut m, std::slice::from_ref(&a), "hi".into(), &mut Vec::new());
         let id = id_of(&m, &a);
         let mut out = Vec::new();
         outcome(&mut m, &a, id, ChatOutcome::Refused(ChatRefusal::Dropped), &mut out);
@@ -286,7 +286,7 @@ mod tests {
     fn a_line_handed_to_a_game_with_a_live_process_stays_with_it_when_an_offer_comes() {
         let (mut m, _) = setup(Phase::Stopped, AccountKind::Offline, &[]);
         let a = game(&mut m, "a", playing());
-        say(&mut m, &[a.clone()], "hi".into(), &mut Vec::new());
+        say(&mut m, std::slice::from_ref(&a), "hi".into(), &mut Vec::new());
         m.games.get_mut(&a).unwrap().phase = Phase::Connecting { server: "mc.example".into() };
         moved(&mut m, &a, &mut Vec::new());
         assert_eq!((m.said.as_ref().unwrap().held(), m.said.as_ref().unwrap().counts().1), (0, 1));
@@ -297,7 +297,7 @@ mod tests {
     fn a_line_handed_to_a_game_whose_process_ended_waits_for_its_restart() {
         let (mut m, _) = setup(Phase::Stopped, AccountKind::Offline, &[]);
         let a = game(&mut m, "a", playing());
-        say(&mut m, &[a.clone()], "hi".into(), &mut Vec::new());
+        say(&mut m, std::slice::from_ref(&a), "hi".into(), &mut Vec::new());
         m.games.get_mut(&a).unwrap().phase = Phase::Restarting { attempt: 1, of: 3 };
         moved(&mut m, &a, &mut Vec::new());
         assert_eq!(m.said.as_ref().unwrap().held(), 1);
@@ -309,7 +309,7 @@ mod tests {
         let s = settings();
         report(&mut m, &s, join(&key));
         let mut out = Vec::new();
-        say(&mut m, &[key.clone()], "/home".into(), &mut out);
+        say(&mut m, std::slice::from_ref(&key), "/home".into(), &mut out);
         assert!(chat_lines(&out, &key).is_empty());
         assert_eq!(m.said.as_ref().unwrap().held(), 1);
     }
@@ -318,7 +318,7 @@ mod tests {
     fn a_game_that_keeps_refusing_while_on_a_server_gets_the_line_a_few_times_then_it_is_given_up() {
         let (mut m, _) = setup(Phase::Stopped, AccountKind::Offline, &[]);
         let a = game(&mut m, "a", playing());
-        say(&mut m, &[a.clone()], "hi".into(), &mut Vec::new());
+        say(&mut m, std::slice::from_ref(&a), "hi".into(), &mut Vec::new());
         let id = id_of(&m, &a);
         for round in 0..=RETRIES {
             let mut out = Vec::new();
@@ -340,7 +340,7 @@ mod tests {
         let (a, s) = (game(&mut m, "a", playing()), settings());
         let (batch, instance, account) = { let g = &m.games[&a]; (g.batch_id.clone(), g.instance_id.clone(), g.account_id) };
         m.games.insert(a.clone(), Game { phase: playing(), ..Game::new(a.clone(), batch, instance, account, "a".into()) });
-        say(&mut m, &[a.clone()], "hi".into(), &mut Vec::new());
+        say(&mut m, std::slice::from_ref(&a), "hi".into(), &mut Vec::new());
         let id = id_of(&m, &a);
         report(&mut m, &s, state(&a, StateKind::Disconnected, Some("mc.example"), Some(crate::core::ipc::DisconnectCause::ServerDown)));
         outcome(&mut m, &a, id, ChatOutcome::Refused(ChatRefusal::Dropped), &mut Vec::new());
@@ -352,7 +352,7 @@ mod tests {
     fn dropped_game() -> (Model, String, u64) {
         let (mut m, _) = setup(Phase::Stopped, AccountKind::Offline, &[]);
         let a = game(&mut m, "a", playing());
-        say(&mut m, &[a.clone()], "hi".into(), &mut Vec::new());
+        say(&mut m, std::slice::from_ref(&a), "hi".into(), &mut Vec::new());
         let id = id_of(&m, &a);
         report(&mut m, &settings(), state(&a, StateKind::Disconnected, Some("mc.example"), Some(crate::core::ipc::DisconnectCause::ServerDown)));
         outcome(&mut m, &a, id, ChatOutcome::Refused(ChatRefusal::Dropped), &mut Vec::new());
@@ -381,7 +381,7 @@ mod tests {
         let (mut m, _) = setup(Phase::Stopped, AccountKind::Offline, &[]);
         let (b, s) = (game(&mut m, "b", Phase::Menu), settings());
         let mut out = Vec::new();
-        say(&mut m, &[b.clone()], "hi".into(), &mut out);
+        say(&mut m, std::slice::from_ref(&b), "hi".into(), &mut out);
         let (id, ticket) = out.iter().find_map(|e| if let Effect::After { event, .. } = e { if let Event::HoldExpired { id, ticket, .. } = **event { Some((id, ticket)) } else { None } } else { None }).unwrap();
         run(&mut m, &s, Instant::now(), Event::HoldExpired { key: b.clone(), id, ticket: ticket + 1 });
         assert_eq!(m.said.as_ref().unwrap().held(), 1);
@@ -396,7 +396,7 @@ mod tests {
     fn join_commands_go_before_the_lines_that_waited() {
         let (mut m, key) = setup(Phase::Menu, AccountKind::Offline, &["/login pw"]);
         let s = settings();
-        say(&mut m, &[key.clone()], "/me hi".into(), &mut Vec::new());
+        say(&mut m, std::slice::from_ref(&key), "/me hi".into(), &mut Vec::new());
         let fx = report(&mut m, &s, join(&key));
         assert!(chat_lines(&fx, &key).is_empty(), "the join command goes first");
         let (generation, delay, lines) = fx.iter().find_map(|e| if let Effect::After { event, .. } = e { if let Event::JoinDue { generation, delay, lines, .. } = &**event { Some((*generation, *delay, lines.clone())) } else { None } } else { None }).expect("join scheduled");
@@ -422,7 +422,7 @@ mod tests {
     fn stopping_an_account_drops_what_waits_for_it() {
         let (mut m, _) = setup(Phase::Stopped, AccountKind::Offline, &[]);
         let (b, s) = (game(&mut m, "b", Phase::Connecting { server: "mc.example".into() }), settings());
-        say(&mut m, &[b.clone()], "hi".into(), &mut Vec::new());
+        say(&mut m, std::slice::from_ref(&b), "hi".into(), &mut Vec::new());
         run(&mut m, &s, Instant::now(), Event::Stop(vec![b.clone()]));
         assert!(!m.session.outbox.has(&b));
         assert_eq!(m.said.as_ref().unwrap().missed().collect::<Vec<_>>(), vec![("b", ChatRefusal::NotRunning)]);

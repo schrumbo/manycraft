@@ -738,7 +738,7 @@ pub fn hand<W: Blocks>(entities: &impl Entities, scene: &Scene<'_, W>, assets: &
     let at = camera
         .translate([invert * 0.64, -0.6, -0.72])
         .rotate_y((invert * 45.0f32).to_radians())
-        .translate([invert * -1.0, 3.6, 3.5])
+        .translate([-invert, 3.6, 3.5])
         .rotate_z((invert * 120.0f32).to_radians())
         .rotate_x(200.0f32.to_radians())
         .rotate_y((invert * -135.0f32).to_radians())

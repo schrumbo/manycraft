@@ -82,17 +82,14 @@ impl Ord for Dot {
 
 /// Where the card stands: not there, on its way up, or up as window `I`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Default)]
 pub enum Slot<I> {
+    #[default]
     Closed,
     Opening,
     Open(I),
 }
 
-impl<I> Default for Slot<I> {
-    fn default() -> Self {
-        Self::Closed
-    }
-}
 
 impl<I> Slot<I> {
     /// Whether a card is on its way up.

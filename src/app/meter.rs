@@ -138,7 +138,7 @@ pub fn seconds(d: Duration) -> String {
 pub fn remaining(d: Duration) -> String {
     let s = d.as_secs().max(1);
     match s {
-        s if s < 60 => trf("noch %lld s", &[&((s + 4) / 5 * 5).min(55).max(5)]),
+        s if s < 60 => trf("noch %lld s", &[&(s.div_ceil(5) * 5).min(55).max(5)]),
         s if s < 3600 => trf("noch %lld Min.", &[&s.div_ceil(60)]),
         s => {
             let minutes = s.div_ceil(60);

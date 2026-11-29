@@ -150,10 +150,10 @@ impl World {
         for cz in ccz - radius..=ccz + radius {
             for cx in ccx - radius..=ccx + radius {
                 let key = (cx >> 5, cz >> 5);
-                if !files.contains_key(&key) {
+                files.entry(key).or_insert_with(|| {
                     let path = region.join(format!("r.{}.{}.mca", key.0, key.1));
-                    files.insert(key, std::fs::read(&path).unwrap_or_default());
-                }
+                    std::fs::read(&path).unwrap_or_default()
+                });
                 let file = &files[&key];
                 let slot = (((cz & 31) * 32 + (cx & 31)) * 4) as usize;
                 if file.len() < 8192 {

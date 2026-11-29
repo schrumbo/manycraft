@@ -465,7 +465,7 @@ mod tests {
         assert_eq!(x, y);
         assert_eq!(x % phone_qr::QUIET, 0);
         let cell = x / phone_qr::QUIET;
-        assert!(cell >= 1 && side % cell == 0);
+        assert!(cell >= 1 && side.is_multiple_of(cell));
     }
 
     #[test]

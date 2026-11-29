@@ -18,7 +18,7 @@ use crate::view::kit::menu::Item;
 use crate::view::kit::more::More;
 use crate::view::kit::text::line;
 use crate::view::kit::use_theme;
-use crate::view::store::{Store, use_store};
+use crate::view::store::use_store;
 use crate::view::theme::{font, frame, space};
 
 const WIDE: f32 = 1180.;

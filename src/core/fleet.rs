@@ -3528,10 +3528,10 @@ mod tests {
         proxied.proxy = Some("socks5://10.1.1.1:1080".into());
         let name = name_stand_in("s").unwrap();
         let online = || false;
-        assert_eq!(server_addresses(None, &[direct.clone()], found, online).unwrap(), []);
-        assert_eq!(server_addresses(Some("s"), &[direct.clone()], found, online).unwrap(), [addr, name]);
-        assert!(server_addresses(Some("s"), &[direct.clone()], missing, online).is_err());
-        assert_eq!(server_addresses(Some("s"), &[direct.clone()], missing, || true).unwrap(), [name]);
+        assert_eq!(server_addresses(None, std::slice::from_ref(&direct), found, online).unwrap(), []);
+        assert_eq!(server_addresses(Some("s"), std::slice::from_ref(&direct), found, online).unwrap(), [addr, name]);
+        assert!(server_addresses(Some("s"), std::slice::from_ref(&direct), missing, online).is_err());
+        assert_eq!(server_addresses(Some("s"), std::slice::from_ref(&direct), missing, || true).unwrap(), [name]);
         assert_eq!(server_addresses(Some("s"), &[direct.clone(), proxied.clone()], found, online).unwrap(), [addr, name]);
         assert_eq!(server_addresses(Some("s"), &[direct, proxied.clone()], missing, online).unwrap(), [name]);
         let never = |_: &str| -> Result<Vec<SocketAddr>> { panic!("looked up on this machine") };

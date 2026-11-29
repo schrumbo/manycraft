@@ -482,11 +482,10 @@ fn local_formats(sources: &[Source]) -> Vec<String> {
     for source in sources {
         let t = &source.toks;
         for (i, tok) in t.iter().enumerate() {
-            if tok.is(Kind::Ident, "format") && t.get(i + 1).is_some_and(|n| n.is(Kind::Punct, "(")) && i > 0 && t[i - 1].is(Kind::Punct, ".") {
-                if let Some(pattern) = t.get(i + 2).filter(|p| p.kind == Kind::Str && LOCALE_PATTERN_PARTS.iter().any(|part| p.text.contains(part)) && !p.text.contains("%Y-%m")) {
+            if tok.is(Kind::Ident, "format") && t.get(i + 1).is_some_and(|n| n.is(Kind::Punct, "(")) && i > 0 && t[i - 1].is(Kind::Punct, ".")
+                && let Some(pattern) = t.get(i + 2).filter(|p| p.kind == Kind::Str && LOCALE_PATTERN_PARTS.iter().any(|part| p.text.contains(part)) && !p.text.contains("%Y-%m")) {
                     out.push(format!("{}:{} date or time written with {:?}: use i18n::date, clock or date_time", source.path, pattern.line, pattern.text));
                 }
-            }
             let comma = tok.is(Kind::Ident, "replace") && t.get(i + 2).is_some_and(|p| p.is(Kind::Char, ".")) && t.get(i + 4).is_some_and(|p| p.is(Kind::Str, ","));
             if comma || (tok.is(Kind::Ident, "lang") && t.get(i + 1).is_some_and(|n| n.is(Kind::Punct, "(")) && t.get(i + 2).is_some_and(|n| n.is(Kind::Punct, ")")) && !(i > 0 && t[i - 1].is(Kind::Ident, "fn"))) {
                 out.push(format!("{}:{} formats by language itself: use the helpers in i18n", source.path, tok.line));

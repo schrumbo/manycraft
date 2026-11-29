@@ -2154,7 +2154,7 @@ Connection: close
         batch.local_mods = vec!["mine.jar".into()];
         let update = update_for(&fx, "xS0Q8LSi", "fWv5bnZk");
         let seen = std::cell::RefCell::new(None);
-        let fetched = update_with(&mut batch, &[update.clone()], |next| {
+        let fetched = update_with(&mut batch, std::slice::from_ref(&update), |next| {
             *seen.borrow_mut() = Some(next.clone());
             Ok(3)
         })
@@ -2624,7 +2624,7 @@ Connection: close
         let ledger = stamped(dir.path(), "a.jar", b"fake", &want);
         let agent = net::agent(None).unwrap();
         let mods = dir.path().join("mods");
-        assert_eq!(sync_into(&agent, &[want.clone()], &[], &[], &mods, &ledger).unwrap(), 0);
+        assert_eq!(sync_into(&agent, std::slice::from_ref(&want), &[], &[], &mods, &ledger).unwrap(), 0);
         assert_eq!(std::fs::read(mods.join("a.jar")).unwrap(), b"fake");
         let kept = read_ledger(&ledger);
         assert_eq!(kept["a.jar"].stamp, Stamp::of(&mods.join("a.jar")));
@@ -2639,7 +2639,7 @@ Connection: close
         let agent = net::agent(None).unwrap();
         let touch = |later: u64| std::fs::File::options().write(true).open(mods.join("a.jar")).unwrap().set_modified(std::time::SystemTime::now() + std::time::Duration::from_secs(later)).unwrap();
         touch(60);
-        assert_eq!(sync_into(&agent, &[want.clone()], &[], &[], &mods, &ledger).unwrap(), 0);
+        assert_eq!(sync_into(&agent, std::slice::from_ref(&want), &[], &[], &mods, &ledger).unwrap(), 0);
         assert_eq!(read_ledger(&ledger)["a.jar"].stamp, Stamp::of(&mods.join("a.jar")));
         std::fs::write(mods.join("a.jar"), b"edit").unwrap();
         touch(120);

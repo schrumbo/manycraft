@@ -17,14 +17,13 @@ use crate::app::meter::{Meter, Unit};
 use crate::core::mrpack::{self, Phase, Refused};
 use crate::app::catalog;
 use crate::app::remote;
-use crate::view::drive::use_spot;
 use crate::view::icons::{Icon, icon};
 use crate::view::kit::button::Button;
 use crate::view::kit::progress::Wait;
-use crate::view::kit::{after, toast, use_theme};
+use crate::view::kit::{after, toast};
 use crate::app::forms::explain_as;
-use crate::view::store::{Store, use_store};
-use crate::view::theme::{Theme, control, font, frame, iconsize, motion, space};
+use crate::view::store::Store;
+use crate::view::theme::{Theme, frame, motion, space};
 use crate::view::ui::Page;
 
 static NEXT: AtomicU64 = AtomicU64::new(1);

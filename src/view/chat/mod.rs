@@ -10,7 +10,7 @@ use std::time::Instant;
 
 use freya::prelude::*;
 
-use self::picker::{List, Step, face, mark, step};
+use self::picker::{List, Step, mark, step};
 pub use self::target::Target;
 use self::target::{Choice, at_query, at_word, choices, exists, filter, keys_of, name, on_page, placeholder, reached, resolve, resolve_at};
 use super::commands::{Command, Extra, Shortcut};
@@ -561,7 +561,7 @@ fn running_by_batch(m: &Model) -> HashMap<String, usize> {
 
 /// Which of the person's accounts got `l`, for a line only a few of those on its server got: their names
 /// and the game to answer from.
-fn heard_by(m: &Model, l: &ChatLine, running: &HashMap<String, usize>) -> Option<Heard> {
+fn heard_by(_m: &Model, l: &ChatLine, running: &HashMap<String, usize>) -> Option<Heard> {
     let got = 1 + l.also.iter().filter(|(_, _, b)| *b == l.batch).count();
     let on = running.get(&l.batch).copied().unwrap_or(0);
     if got >= on || 1 + l.also.len() > HEARD_MAX {

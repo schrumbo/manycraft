@@ -1,6 +1,6 @@
 use freya::prelude::*;
 
-use super::{Facts, actions, links, use_minute};
+use super::{Facts, actions, links};
 use crate::core::companion;
 use crate::core::i18n::{tr, trf};
 use crate::core::install;

@@ -55,7 +55,7 @@ impl Component for GameGroup {
         let game = s.game.clone();
         let mut javas = use_state(|| None::<Vec<Java>>);
         let mut java_problem = use_state(|| None::<String>);
-        let mut picking = use_state(|| false);
+        let picking = use_state(|| false);
         use_hook(move || {
             spawn(async move {
                 if let Some(found) = off_ui(remote::detect_javas).await {

@@ -572,7 +572,7 @@ mod tests {
     #[test]
     fn clicks_encode_the_vanilla_container_click() {
         let mut s = Screen::default();
-        let m = Maps::default();
+        let _m = Maps::default();
         chest(&mut s);
         let cursor = [1, 0, 0xFF, 0xFF, 0xFF, 0xFF, 0x0F, 0, 0];
         assert_eq!(s.click(3, 0, Click::Left).unwrap().0, [&[3, 5, 0, 0, 0, 0, 0][..], &cursor].concat());
@@ -651,7 +651,7 @@ mod tests {
     #[test]
     fn the_display_shows_titles_for_their_fade_times_and_the_action_bar_for_three_seconds() {
         let mut s = Screen::default();
-        let m = Maps::default();
+        let _m = Maps::default();
         feed(&mut s, play::clientbound::SET_TITLES_ANIMATION, |o| {
             o.i32(5).i32(-1).i32(0);
         })

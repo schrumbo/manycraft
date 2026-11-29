@@ -227,7 +227,7 @@ mod tests {
         assert_eq!(first, again);
         let unreachable = || -> Result<Vec<GameVersion>> {
             let (agent, _) = net::fake::agent(None, std::time::Duration::from_secs(5));
-            Ok(net::get_json(&agent, "http://piston-meta.test/manifest.json")?)
+            net::get_json(&agent, "http://piston-meta.test/manifest.json")
         };
         assert_eq!(cached(&path, unreachable, false).unwrap(), first);
     }

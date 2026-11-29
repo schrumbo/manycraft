@@ -132,7 +132,7 @@ pub fn get_bytes_vetted(url: &str, allow: impl Fn(&str) -> bool) -> Result<Vec<u
         let next = retrying(&at, || {
             let mut res = called(agent.get(&at).call())?;
             if !res.status().is_redirection() {
-                return res.body_mut().with_config().limit(MAX_JSON).read_to_vec().map(|body| Err(body)).map_err(Failure::from);
+                return res.body_mut().with_config().limit(MAX_JSON).read_to_vec().map(Err).map_err(Failure::from);
             }
             let location = res.headers().get("location").and_then(|l| l.to_str().ok()).map(str::to_owned);
             location.map(Ok).ok_or_else(|| Failure::Fatal(anyhow::anyhow!("redirect without a location")))
