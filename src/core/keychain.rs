@@ -35,6 +35,12 @@ pub fn delete(name: &str) -> Result<()> {
     SHARED.delete(name)
 }
 
+/// Puts every secret of the shared item back into an item of its own, as versions before the shared item read them,
+/// then removes the shared item, so the next read of each secret moves it in again.
+pub fn unpool() -> Result<()> {
+    SHARED.unpool()
+}
+
 trait Shelf {
     fn get(&self, name: &str) -> Result<Option<String>>;
     fn set(&self, name: &str, value: &str) -> Result<()>;
@@ -105,6 +111,15 @@ impl<S: Shelf> Pool<S> {
             self.save(&map)?;
         }
         Ok(())
+    }
+
+    fn unpool(&self) -> Result<()> {
+        let _turn = self.turn()?;
+        let map = self.load()?;
+        for (name, value) in &map {
+            self.shelf.set(name, value)?;
+        }
+        self.shelf.delete(POOL)
     }
 
     fn turn(&self) -> Result<(MutexGuard<'_, ()>, Option<lock::Guard>)> {
@@ -281,6 +296,42 @@ mod tests {
         p.set("a", "1").unwrap();
         s.fail_writes.set(true);
         p.set("a", "1").unwrap();
+    }
+
+    #[test]
+    fn going_back_puts_every_secret_into_its_own_item_and_a_sign_in_refreshed_there_wins_afterwards() {
+        let s = store(&[("a", "stale")]);
+        let p = pool(&s);
+        p.set("a", "fresh").unwrap();
+        p.set("a.session", "s").unwrap();
+        p.set("phone-ntfy", "n").unwrap();
+        p.unpool().unwrap();
+        let items = s.items.borrow().clone();
+        assert_eq!(items, BTreeMap::from([("a".into(), "fresh".into()), ("a.session".into(), "s".into()), ("phone-ntfy".into(), "n".into())]));
+        p.unpool().unwrap();
+        assert_eq!(*s.items.borrow(), items, "a second run after a crash changes nothing");
+        s.items.borrow_mut().insert("a".into(), "refreshed by the older version".into());
+        assert_eq!(p.get("a").unwrap().as_deref(), Some("refreshed by the older version"));
+        assert_eq!(p.get("phone-ntfy").unwrap().as_deref(), Some("n"));
+        assert_eq!(shared(&s)["a"], "refreshed by the older version");
+    }
+
+    #[test]
+    fn a_failed_hand_back_keeps_the_shared_item() {
+        let s = store(&[]);
+        let p = pool(&s);
+        p.set("a", "1").unwrap();
+        p.set("b", "2").unwrap();
+        s.fail_writes.set(true);
+        assert!(p.unpool().is_err());
+        s.fail_writes.set(false);
+        assert_eq!(shared(&s).len(), 2);
+        s.fail_deletes.set(true);
+        assert!(p.unpool().is_err());
+        assert_eq!(shared(&s).len(), 2);
+        s.fail_deletes.set(false);
+        p.unpool().unwrap();
+        assert_eq!((p.get("a").unwrap().as_deref(), p.get("b").unwrap().as_deref()), (Some("1"), Some("2")));
     }
 
     #[test]

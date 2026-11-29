@@ -29,27 +29,30 @@ pub struct Report {
     pub problems: Vec<String>,
 }
 
-/// Moves every batch that still holds its own version, mods and config into an instance of the same id, then every
-/// instance still in a folder named after its id into one named after the instance, once per process. Nothing moves
+/// Puts back what going back to an older version set aside, moves every batch that still holds its own version, mods
+/// and config into an instance of the same id, then every instance still in a folder named after its id into one named
+/// after the instance, once per process. Nothing moves
 /// while a game of it runs or a cleanup holds the shared files; that waits for the next start.
 pub fn run() -> Report {
     let mut done = DONE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if *done {
         return Report::default();
     }
-    let mut report = run_in(&paths::data_dir());
-    if !report.problems.is_empty() {
-        return report;
+    let root = paths::data_dir();
+    let restored = super::rollback::restore(&root);
+    let mut report = run_in(&root);
+    if report.problems.is_empty() {
+        let moved = folders::migrate_in(&paths::instances_dir(), &folders::running);
+        if moved.moved > 0 || moved.waiting > 0 {
+            eprintln!("instance folders: {} renamed, {} wait for their games to stop", moved.moved, moved.waiting);
+        }
+        report.problems = moved.problems;
+        if let Err(e) = super::share::migrate() {
+            eprintln!("the old sync settings were not taken over: {e:#}");
+        }
+        *done = moved.waiting == 0;
     }
-    let moved = folders::migrate_in(&paths::instances_dir(), &folders::running);
-    if moved.moved > 0 || moved.waiting > 0 {
-        eprintln!("instance folders: {} renamed, {} wait for their games to stop", moved.moved, moved.waiting);
-    }
-    report.problems = moved.problems;
-    if let Err(e) = super::share::migrate() {
-        eprintln!("the old sync settings were not taken over: {e:#}");
-    }
-    *done = moved.waiting == 0;
+    report.problems.splice(0..0, restored);
     report
 }
 
