@@ -169,6 +169,14 @@ fn with_window(f: impl FnOnce(&mut freya::winit::window::Window) + 'static) {
     platform.with_window(Platform::window_id(), f);
 }
 
+/// Minimizes the window to the Dock or taskbar; a driven window only notes it.
+pub fn minimize() {
+    if drive::fenced("minimize", "main window") {
+        return;
+    }
+    with_window(|w| w.set_minimized(true));
+}
+
 /// Maximizes the window, or gives it its size back; a driven window only notes it, since a maximized window would land
 /// on the owner's screen.
 pub fn toggle_maximize() {

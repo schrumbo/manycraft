@@ -16,8 +16,6 @@ use super::theme::{Theme, font, space};
 use super::tray::{Anchor, Pick};
 use crate::app::model::{Model, Phase, status};
 use crate::core::i18n::{tr, trf};
-use crate::core::settings::{self as prefs, Appearance};
-use crate::core::themes::{self, Library};
 
 const WIDTH: f32 = 308.;
 const ROW: f32 = 46.;
@@ -82,6 +80,61 @@ impl Ord for Dot {
     }
 }
 
+/// Where the card stands: not there, on its way up, or up as window `I`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Slot<I> {
+    Closed,
+    Opening,
+    Open(I),
+}
+
+impl<I> Default for Slot<I> {
+    fn default() -> Self {
+        Self::Closed
+    }
+}
+
+impl<I> Slot<I> {
+    /// Whether a card is on its way up.
+    pub fn opening(&self) -> bool {
+        matches!(self, Self::Opening)
+    }
+
+    /// Starts a card; false when one is on its way or up already.
+    pub fn begin(&mut self) -> bool {
+        if matches!(self, Self::Closed) {
+            *self = Self::Opening;
+            true
+        } else {
+            false
+        }
+    }
+
+    /// The window of the card came up; returns a window that has to close, the card itself when it was dropped meanwhile.
+    pub fn opened(&mut self, id: I) -> Option<I> {
+        match std::mem::replace(self, Self::Closed) {
+            Self::Opening => {
+                *self = Self::Open(id);
+                None
+            }
+            Self::Open(old) => {
+                *self = Self::Open(id);
+                Some(old)
+            }
+            Self::Closed => Some(id),
+        }
+    }
+
+    /// Drops the card; returns its window when it was up, and whether there was a card at all.
+    pub fn close(&mut self) -> (Option<I>, bool) {
+        match std::mem::replace(self, Self::Closed) {
+            Self::Open(id) => (Some(id), true),
+            Self::Opening => (None, true),
+            Self::Closed => (None, false),
+        }
+    }
+}
+
 /// The logical size of the card for `rows` accounts.
 fn size(rows: usize) -> (f32, f32) {
     let shown = rows.min(SHOWN) as f32;
@@ -99,31 +152,77 @@ pub fn place(anchor: Anchor, card: (f64, f64), area: (f64, f64, f64, f64)) -> (f
     (x, y.clamp(top + GAP, (bottom - card.1 - GAP).max(top + GAP)))
 }
 
+/// A screen the card can open on: the area it may use as (left, top, right, bottom) in physical pixels, and its scale.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Screen {
+    pub area: (f64, f64, f64, f64),
+    pub scale: f64,
+}
+
+impl Screen {
+    #[cfg_attr(target_os = "windows", allow(dead_code))]
+    fn gap_to(&self, at: (f64, f64)) -> f64 {
+        let (left, top, right, bottom) = self.area;
+        let dx = (left - at.0).max(at.0 - right).max(0.);
+        let dy = (top - at.1).max(at.1 - bottom).max(0.);
+        dx.hypot(dy)
+    }
+}
+
+/// The screen that holds `at`, else the nearest one; none when there are no screens.
+#[cfg_attr(target_os = "windows", allow(dead_code))]
+pub fn screen_at(screens: &[Screen], at: (f64, f64)) -> Option<Screen> {
+    screens.iter().copied().min_by(|a, b| a.gap_to(at).total_cmp(&b.gap_to(at)))
+}
+
+/// The screen for the icon at `anchor`; `scale` stands in when the system names none.
+pub async fn screen(anchor: Anchor, scale: f64) -> Screen {
+    let at = (anchor.x + anchor.w / 2., anchor.y + anchor.h / 2.);
+    found(at, scale).await.unwrap_or(Screen { area: (f64::MIN / 4., f64::MIN / 4., f64::MAX / 4., f64::MAX / 4.), scale })
+}
+
 #[cfg(target_os = "windows")]
-fn work_area(anchor: Anchor) -> (f64, f64, f64, f64) {
+async fn found(at: (f64, f64), scale: f64) -> Option<Screen> {
     use windows_sys::Win32::Foundation::POINT;
     use windows_sys::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint};
-    let at = POINT { x: (anchor.x + anchor.w / 2.) as i32, y: (anchor.y + anchor.h / 2.) as i32 };
+    use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
+    let point = POINT { x: at.0 as i32, y: at.1 as i32 };
+    let monitor = unsafe { MonitorFromPoint(point, MONITOR_DEFAULTTONEAREST) };
     let mut info: MONITORINFO = unsafe { std::mem::zeroed() };
     info.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
-    let found = unsafe { GetMonitorInfoW(MonitorFromPoint(at, MONITOR_DEFAULTTONEAREST), &mut info) };
-    if found == 0 {
-        return (0., 0., 1e9, 1e9);
+    if unsafe { GetMonitorInfoW(monitor, &mut info) } == 0 {
+        return None;
     }
+    let (mut dpi_x, mut dpi_y) = (0u32, 0u32);
+    let known = unsafe { GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dpi_x, &mut dpi_y) } == 0 && dpi_x > 0;
     let r = info.rcWork;
-    (f64::from(r.left), f64::from(r.top), f64::from(r.right), f64::from(r.bottom))
+    Some(Screen { area: (f64::from(r.left), f64::from(r.top), f64::from(r.right), f64::from(r.bottom)), scale: if known { f64::from(dpi_x) / 96. } else { scale } })
 }
 
 #[cfg(not(target_os = "windows"))]
-fn work_area(_: Anchor) -> (f64, f64, f64, f64) {
-    (0., 0., 1e9, 1e9)
+async fn found(at: (f64, f64), _: f64) -> Option<Screen> {
+    let screens = Platform::get()
+        .post_callback(|ctx| {
+            ctx.active_event_loop
+                .available_monitors()
+                .map(|m| {
+                    let (origin, size) = (m.position(), m.size());
+                    let (left, top) = (f64::from(origin.x), f64::from(origin.y));
+                    Screen { area: (left, top, left + f64::from(size.width), top + f64::from(size.height)), scale: m.scale_factor() }
+                })
+                .collect::<Vec<_>>()
+        })
+        .await
+        .ok()?;
+    screen_at(&screens, at)
 }
 
-/// The window of the card for `rows` beside the icon at `anchor`; its choices go to `picks`.
-pub fn config(rows: Vec<Row>, anchor: Anchor, scale: f64, picks: async_channel::Sender<Pick>) -> WindowConfig {
+/// The window of the card for `rows` beside the icon at `anchor` on `screen`; its choices go to `picks`, and it draws
+/// with `theme`, the one of the manager window.
+pub fn config(rows: Vec<Row>, anchor: Anchor, screen: Screen, theme: Rc<Theme>, picks: async_channel::Sender<Pick>) -> WindowConfig {
     let (w, h) = size(rows.len());
-    let at = place(anchor, (f64::from(w) * scale, f64::from(h) * scale), work_area(anchor));
-    let card = Card { rows: Rc::new(rows), picks };
+    let at = place(anchor, (f64::from(w) * screen.scale, f64::from(h) * screen.scale), screen.area);
+    let card = Card { rows: Rc::new(rows), theme, picks };
     WindowConfig::new_app(card)
         .with_size(f64::from(w), f64::from(h))
         .with_decorations(false)
@@ -152,22 +251,13 @@ pub async fn open(config: WindowConfig) -> freya::winit::window::WindowId {
 
 struct Card {
     rows: Rc<Vec<Row>>,
+    theme: Rc<Theme>,
     picks: async_channel::Sender<Pick>,
 }
 
 impl App for Card {
     fn render(&self) -> impl IntoElement {
-        let os_dark = *Platform::get().current_window().preferred_theme.read() == PreferredTheme::Dark;
-        let theme = use_provide_context(|| {
-            let s = prefs::loaded();
-            let library = Library::load(&themes::dir());
-            let dark = match s.appearance {
-                Appearance::System => os_dark,
-                Appearance::Light => false,
-                Appearance::Dark => true,
-            };
-            State::create(Rc::new(super::load(&library, s.theme.as_deref(), dark)))
-        });
+        let theme = use_provide_context(|| State::create(self.theme.clone()));
         let t = theme.read().clone();
         body(&t, &self.rows, &self.picks)
     }
@@ -270,6 +360,63 @@ mod tests {
         assert!(x + 300. <= 1920.);
         let (x, _) = place(at(0., 1050.), (300., 200.), area);
         assert!(x >= 0.);
+    }
+
+    #[test]
+    fn a_second_start_while_the_card_comes_up_is_refused() {
+        let mut slot = Slot::<u8>::default();
+        assert!(slot.begin());
+        assert!(slot.opening());
+        assert!(!slot.begin());
+        assert_eq!(slot.opened(1), None);
+        assert_eq!(slot, Slot::Open(1));
+        assert!(!slot.begin());
+    }
+
+    #[test]
+    fn a_card_dropped_while_it_comes_up_closes_the_moment_it_is_there() {
+        let mut slot = Slot::<u8>::default();
+        assert!(slot.begin());
+        assert_eq!(slot.close(), (None, true));
+        assert_eq!(slot.opened(1), Some(1));
+        assert_eq!(slot, Slot::Closed);
+        assert!(slot.begin());
+    }
+
+    #[test]
+    fn a_new_window_replaces_and_closes_the_one_that_stood() {
+        let mut slot = Slot::Open(1u8);
+        assert_eq!(slot.opened(2), Some(1));
+        assert_eq!(slot, Slot::Open(2));
+        assert_eq!(slot.close(), (Some(2), true));
+        assert_eq!(slot.close(), (None, false));
+    }
+
+    #[test]
+    fn the_screen_of_the_icon_is_the_one_that_holds_it_else_the_nearest() {
+        let left = Screen { area: (-1920., 0., 0., 1080.), scale: 1. };
+        let right = Screen { area: (0., 0., 2560., 1440.), scale: 1.5 };
+        assert_eq!(screen_at(&[left, right], (-10., 500.)), Some(left));
+        assert_eq!(screen_at(&[left, right], (2000., 1400.)), Some(right));
+        assert_eq!(screen_at(&[left, right], (-3000., 500.)), Some(left));
+        assert_eq!(screen_at(&[], (0., 0.)), None);
+    }
+
+    #[test]
+    fn the_card_stays_on_a_screen_left_of_the_origin() {
+        let area = (-1920., 0., 0., 1040.);
+        let (x, y) = place(at(-20., 1050.), (300., 200.), area);
+        assert!(x >= -1920. && x + 300. <= 0.);
+        assert!(y + 200. <= 1040.);
+    }
+
+    #[test]
+    fn an_icon_without_a_rectangle_is_placed_by_the_click() {
+        let area = (0., 0., 1920., 1080.);
+        let (x, y) = place(Anchor { x: 1800., y: 1070., w: 0., h: 0. }, (300., 200.), area);
+        assert!(x + 300. <= 1920. && y + 200. <= 1080.);
+        let (_, y) = place(Anchor { x: 1800., y: 5., w: 0., h: 0. }, (300., 200.), area);
+        assert!(y >= 5.);
     }
 
     #[test]
