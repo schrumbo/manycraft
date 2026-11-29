@@ -1,6 +1,9 @@
 //! The chat of one connection-only account in its dialog: its own lines only, clickable where the server made them so, and a
 //! field that sends to this account alone.
 
+use std::cell::Cell;
+use std::rc::Rc;
+
 use freya::prelude::*;
 use freya::engine::prelude::{RectHeightStyle, RectWidthStyle};
 use freya_core::elements::paragraph::ParagraphHolderInner;
@@ -8,6 +11,7 @@ use freya_core::elements::paragraph::ParagraphHolderInner;
 use crate::app::event::Event as AppEvent;
 use crate::core::chat_text::{self, Action, Run};
 use crate::core::i18n::{tr, trf};
+use crate::view::chat::refusal_text;
 use crate::view::icons::Icon;
 use crate::view::kit::button::Button;
 use crate::view::kit::field::Field;
@@ -45,7 +49,9 @@ impl Component for Talk {
         let mut ask = use_state(|| None::<String>);
         let a11y = use_a11y();
         let mut scroll = use_scroll_controller(|| ScrollConfig { default_vertical_position: ScrollPosition::End, ..Default::default() });
+        let _ = store.chat.read();
         let m = store.model.read();
+        let refused = m.session.click.as_ref().filter(|c| c.key == self.key).and_then(|c| c.refused);
         let lines: Vec<(u64, i64, Vec<Run>, String)> = m
             .chat
             .iter()
@@ -76,7 +82,7 @@ impl Component for Talk {
         });
         let mut list = rect().width(Size::fill()).padding((space::XS, 0.));
         for (id, at, runs, text) in lines.into_iter().skip(skip) {
-            list = list.child(Row { id, at, runs, text, act: act.clone() }.into_element());
+            list = list.child(rect().key(id).width(Size::fill()).child(Row { id, at, runs, text, act: act.clone() }));
         }
         if skip == 0 && newest.is_none() {
             list = list.child(rect().width(Size::fill()).padding(space::M).child(line(&t, tr("Noch nichts gehört. Was der Server diesem Konto schreibt, steht hier."), font::CALLOUT, t.text2).width(Size::fill())));
@@ -103,6 +109,9 @@ impl Component for Talk {
                 }));
             column = column.child(row);
         }
+        if let Some(why) = refused {
+            column = column.child(rect().key("refused").width(Size::fill()).padding((space::XS, space::S)).child(line(&t, trf("Nicht gesendet: %@", &[&refusal_text(why)]), font::CALLOUT, t.text2).width(Size::fill())));
+        }
         column.child(composer(store, &key, draft, self.live, self.focus, a11y)).into_element()
     }
 }
@@ -120,8 +129,10 @@ fn runs_of(l: &crate::app::model::ChatLine) -> Vec<Run> {
 
 fn host(url: &str) -> String {
     let bare = url.trim_start_matches("https://").trim_start_matches("http://");
-    let host = bare.split(['/', '?', '#']).next().unwrap_or(bare);
-    if host.chars().count() > HOST_MAX { format!("{}…", host.chars().take(HOST_MAX).collect::<String>()) } else { host.to_owned() }
+    let authority = bare.split(['/', '\\', '?', '#']).next().unwrap_or(bare);
+    let host = authority.rsplit('@').next().unwrap_or(authority);
+    let n = host.chars().count();
+    if n > HOST_MAX { format!("…{}", host.chars().skip(n - HOST_MAX).collect::<String>()) } else { host.to_owned() }
 }
 
 fn send(store: Store, key: &str, mut draft: State<String>) {
@@ -154,18 +165,36 @@ struct Row {
     act: EventHandler<Action>,
 }
 
-/// The utf-16 range of each run that does something, as the text layout counts, with its index.
-fn live_ranges(runs: &[Run]) -> Vec<(usize, std::ops::Range<usize>)> {
+/// The text each run shows, with the index of its run, and the utf-16 range of each run that does something in the
+/// text laid out from them, as the layout counts. Runs with nothing to show have neither.
+fn pieces(runs: &[Run]) -> (Vec<(usize, String)>, Vec<(usize, std::ops::Range<usize>)>) {
+    let mut left = SHOWN_CHARS;
     let mut at = 0;
-    let mut out = Vec::new();
+    let mut texts = Vec::new();
+    let mut ranges = Vec::new();
     for (i, run) in runs.iter().enumerate() {
-        let len = run.text.encode_utf16().count();
+        let piece = chat_text::printable(&run.text);
+        if piece.is_empty() {
+            continue;
+        }
+        let n = piece.chars().count();
+        let cut = n > left;
+        let mut text: String = if cut { piece.chars().take(left).collect() } else { piece.into_owned() };
+        if cut {
+            text.push('…');
+        }
+        left = left.saturating_sub(n);
+        let len = text.encode_utf16().count();
         if run.act.is_some() || !run.tip.is_empty() {
-            out.push((i, at..at + len));
+            ranges.push((i, at..at + len));
         }
         at += len;
+        texts.push((i, text));
+        if cut {
+            break;
+        }
     }
-    out
+    (texts, ranges)
 }
 
 fn run_at(holder: &ParagraphHolder, ranges: &[(usize, std::ops::Range<usize>)], at: CursorPoint) -> Option<(usize, Bounds)> {
@@ -193,10 +222,18 @@ impl Component for Row {
         let mut origin = use_state(Bounds::default);
         let mut over = use_state(|| None::<usize>);
         let mut pressed = use_state(|| None::<usize>);
-        let mut shown = use_state(|| false);
-        let ranges = live_ranges(&self.runs);
+        let shown = use_hook(|| Rc::new(Cell::new(false)));
+        let gone = shown.clone();
+        use_drop(move || {
+            if gone.get() {
+                let mut ui = ui;
+                ui.tip.set(None);
+            }
+        });
+        let (move_shown, leave_shown) = (shown.clone(), shown);
+        let (pieces, ranges) = pieces(&self.runs);
         let mut body = paragraph().width(Size::fill()).font_size(font::CALLOUT).color(t.text1).line_height(frame::PARA_LINE).holder(holder.clone());
-        body = body.spans_iter(spans(&t, &self.runs).into_iter());
+        body = body.spans_iter(spans(&t, &self.runs, pieces).into_iter());
         let summary = chat_text::plain(&self.runs);
         let mut row = rect()
             .a11y_role(AccessibilityRole::ListItem)
@@ -215,23 +252,23 @@ impl Component for Row {
         let (tip_runs, press_runs) = (self.runs.clone(), self.runs.clone());
         let act = self.act.clone();
         let live = body
-            .cursor(if over.read().is_some_and(|i| runs[i].act.is_some()) { CursorIcon::Pointer } else { CursorIcon::Default })
+            .cursor(if over.read().is_some_and(|i| runs.get(i).is_some_and(|r| r.act.is_some())) { CursorIcon::Pointer } else { CursorIcon::Default })
             .on_sized(move |e: Event<SizedEventData>| origin.set_if_modified(Bounds::of(&e)))
             .on_pointer_move(move |e: Event<PointerEventData>| {
                 let found = run_at(&find_move, &moved, e.element_location());
                 over.set_if_modified(found.as_ref().map(|(i, _)| *i));
                 let mut ui = ui;
-                match found.filter(|(i, _)| !tip_runs[*i].tip.is_empty()) {
-                    Some((i, b)) => {
+                match found.and_then(|(i, b)| tip_runs.get(i).filter(|r| !r.tip.is_empty()).map(|r| (r, b))) {
+                    Some((run, b)) => {
                         let o = *origin.peek();
-                        let lines: Vec<Vec<Run>> = split_lines(&tip_runs[i].tip);
+                        let lines: Vec<Vec<Run>> = split_lines(&run.tip);
                         let text = lines.iter().map(|l| chat_text::plain(l)).collect::<Vec<_>>().join("\n");
                         ui.tip.set_if_modified(Some(Tip { text, lines, anchor: Bounds { x: o.x + b.x, y: o.y + b.y, w: b.w, h: b.h } }));
-                        shown.set(true);
+                        move_shown.set(true);
                     }
                     None => {
-                        if *shown.peek() {
-                            shown.set(false);
+                        if move_shown.get() {
+                            move_shown.set(false);
                             ui.tip.set_if_modified(None);
                         }
                     }
@@ -240,8 +277,8 @@ impl Component for Row {
             .on_pointer_leave(move |_| {
                 over.set_if_modified(None);
                 pressed.set_if_modified(None);
-                if *shown.peek() {
-                    shown.set(false);
+                if leave_shown.get() {
+                    leave_shown.set(false);
                     let mut ui = ui;
                     ui.tip.set_if_modified(None);
                 }
@@ -259,7 +296,7 @@ impl Component for Row {
                 pressed.set_if_modified(None);
                 if let Some((i, _)) = run_at(&find_up, &released, e.element_location())
                     && began == Some(i)
-                    && let Some(action) = &press_runs[i].act
+                    && let Some(action) = press_runs.get(i).and_then(|r| r.act.as_ref())
                 {
                     e.stop_propagation();
                     act.call(action.clone());
@@ -284,22 +321,11 @@ fn split_lines(runs: &[Run]) -> Vec<Vec<Run>> {
     lines
 }
 
-fn spans(t: &Theme, runs: &[Run]) -> Vec<Span<'static>> {
+fn spans(t: &Theme, runs: &[Run], pieces: Vec<(usize, String)>) -> Vec<Span<'static>> {
     let back = Rgba { r: t.surface.r(), g: t.surface.g(), b: t.surface.b(), a: 255 };
-    let mut left = SHOWN_CHARS;
     let mut out = Vec::new();
-    for run in runs {
-        let piece = chat_text::printable(&run.text);
-        if piece.is_empty() {
-            continue;
-        }
-        let n = piece.chars().count();
-        let cut = n > left;
-        let mut text: String = if cut { piece.chars().take(left).collect() } else { piece.into_owned() };
-        if cut {
-            text.push('…');
-        }
-        left = left.saturating_sub(n);
+    for (i, text) in pieces {
+        let Some(run) = runs.get(i) else { continue };
         let ink = run.color.map_or(t.text1, |c| color(Rgba::rgb(c).readable_on(back, 4.5)));
         let mut span = Span::new(text).color(ink);
         if run.bold {
@@ -315,9 +341,6 @@ fn spans(t: &Theme, runs: &[Run]) -> Vec<Span<'static>> {
             (false, false) => {}
         }
         out.push(span);
-        if cut {
-            break;
-        }
     }
     out
 }
@@ -330,10 +353,32 @@ mod tests {
         Run { text: text.into(), act, ..Run::default() }
     }
 
+    fn laid(runs: &[Run]) -> (String, Vec<(usize, std::ops::Range<usize>)>) {
+        let (pieces, ranges) = pieces(runs);
+        (pieces.into_iter().map(|(_, text)| text).collect(), ranges)
+    }
+
     #[test]
     fn only_runs_that_do_something_are_hit_and_their_ranges_count_utf16() {
         let runs = vec![run("ab", None), run("😀x", Some(Action::Copy("c".into()))), run("z", None)];
-        assert_eq!(live_ranges(&runs), vec![(1, 2..5)]);
+        assert_eq!(laid(&runs).1, vec![(1, 2..5)]);
+    }
+
+    #[test]
+    fn ranges_follow_the_text_that_is_drawn_not_the_text_that_came() {
+        let go = |s: &str| run(s, Some(Action::RunCommand(format!("/{s}"))));
+        let runs = vec![run("\u{E000} \u{E001}  ", None), run("\u{E002}", None), run("[", None), go("ACCEPT"), run("] ", None), go("DENY")];
+        let (text, ranges) = laid(&runs);
+        assert_eq!(text, "[ACCEPT] DENY");
+        assert_eq!(ranges, vec![(3, 1..7), (5, 9..13)]);
+    }
+
+    #[test]
+    fn a_cut_line_has_ranges_only_inside_what_is_drawn() {
+        let runs = vec![run(&"x".repeat(SHOWN_CHARS - 2), None), run("abcdef", Some(Action::Copy("c".into()))), run("more", Some(Action::Copy("d".into())))];
+        let (text, ranges) = laid(&runs);
+        assert_eq!(ranges, vec![(1, SHOWN_CHARS - 2..SHOWN_CHARS + 1)]);
+        assert_eq!(text.encode_utf16().count(), SHOWN_CHARS + 1);
     }
 
     #[test]
@@ -351,5 +396,14 @@ mod tests {
         assert_eq!(host("https://example.com/a?b=1"), "example.com");
         assert_eq!(host("http://x.y#top"), "x.y");
         assert!(host(&format!("https://{}", "a".repeat(80))).chars().count() <= HOST_MAX + 1);
+    }
+
+    #[test]
+    fn the_confirm_shows_the_real_domain_not_a_lookalike_in_front_of_it() {
+        assert_eq!(host("https://paypal.com@evil.example/x"), "evil.example");
+        assert_eq!(host("https://user:pw@evil.example:8080/x"), "evil.example:8080");
+        assert_eq!(host("https://good.example\\@evil.example/x"), "good.example");
+        let long = host(&format!("https://{}.evil.example", "a".repeat(80)));
+        assert!(long.starts_with('…') && long.ends_with(".evil.example") && long.chars().count() <= HOST_MAX + 1, "{long}");
     }
 }
