@@ -54,14 +54,18 @@ fn query_within(server: &str, proxy: Option<&Proxy>, within: Duration) -> Option
 
 /// The picture of a server icon as width, height and RGBA, or None unless it is a PNG of at most 64 by 64 pixels, the only size the game accepts.
 pub fn icon(png: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
+    let image = decode_icon(png).ok()?.into_rgba8();
+    Some((image.width(), image.height(), image.into_raw()))
+}
+
+fn decode_icon(png: &[u8]) -> image::ImageResult<image::DynamicImage> {
     let mut limits = Limits::default();
     limits.max_image_width = Some(ICON_SIDE);
     limits.max_image_height = Some(ICON_SIDE);
     limits.max_alloc = Some(ICON_ALLOC);
     let mut reader = ImageReader::with_format(std::io::Cursor::new(png), ImageFormat::Png);
     reader.limits(limits);
-    let image = reader.decode().ok()?.into_rgba8();
-    Some((image.width(), image.height(), image.into_raw()))
+    reader.decode()
 }
 
 struct Timed<'a> {
@@ -376,6 +380,7 @@ mod tests {
         let mut bomb = vec![0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a];
         chunk(&mut bomb, b"IHDR", &header);
         chunk(&mut bomb, b"IDAT", &[]);
+        assert!(matches!(decode_icon(&bomb), Err(image::ImageError::Limits(_))));
         assert!(icon(&bomb).is_none());
     }
 }
