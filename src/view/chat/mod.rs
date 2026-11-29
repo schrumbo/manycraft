@@ -269,7 +269,7 @@ pub(crate) fn refusal_text(why: ChatRefusal) -> String {
         ChatRefusal::Dropped => tr("Verbindung weg, bevor die Zeile dran war"),
         ChatRefusal::NotRunning => tr("läuft nicht"),
         ChatRefusal::Expired => tr("zu spät, nicht mehr gesendet"),
-        ChatRefusal::Signed => tr("braucht eine Signatur, die ein Klick nicht setzt"),
+        ChatRefusal::Signed => tr("diesen Befehl musst du selbst eintippen"),
         ChatRefusal::Failed => tr("Verbindung zum Spiel gestört"),
     }
 }

@@ -2462,6 +2462,6 @@
   "Bild von %@ ansehen": "View picture from %@",
   "Konto": "Account",
   "Konto öffnen": "Open account",
-  "braucht eine Signatur, die ein Klick nicht setzt": "needs a signature, which a click does not add",
+  "diesen Befehl musst du selbst eintippen": "you have to type this command yourself",
   "Nicht gesendet: %@": "Not sent: %@"
 }
