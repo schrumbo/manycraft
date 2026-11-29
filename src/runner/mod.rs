@@ -62,8 +62,6 @@ pub struct Reports<P> {
     pub reports: Vec<Report>,
     pub images: Vec<Option<P>>,
     pub faces: Vec<(uuid::Uuid, P)>,
-    /// Whether the batch held only preview frames, which a shell may take on a fast path.
-    pub frames_only: bool,
 }
 
 impl Runtime {
@@ -74,7 +72,6 @@ impl Runtime {
 
     /// Turns fleet updates into reports, forgetting the window insets of games that ended.
     pub fn reports<P>(&mut self, updates: Vec<Update<P>>) -> Reports<P> {
-        let frames_only = updates.iter().all(|u| matches!(u, Update::Preview { .. }));
         let mut images = Vec::new();
         let mut reports = Vec::new();
         let mut faces = Vec::new();
@@ -114,7 +111,7 @@ impl Runtime {
                 Update::Ipc(Event::Play { instance, account }) => Report::PlayRequest { instance, account },
             });
         }
-        Reports { reports, images, faces, frames_only }
+        Reports { reports, images, faces }
     }
 
     /// Carries out `effect` when it needs no toolkit and gives it back otherwise. `window` is where the manager window is now.
@@ -169,14 +166,14 @@ impl Runtime {
             }
             Effect::SaveDefaultAccount { instance, account } => {
                 std::thread::spawn(move || {
-                    if let Err(e) = crate::ui::remote::set_default_account(&instance, account) {
+                    if let Err(e) = crate::app::remote::set_default_account(&instance, account) {
                         eprintln!("default account: {e:#}");
                     }
                 });
             }
             Effect::SaveGroup { instance, group } => {
                 std::thread::spawn(move || {
-                    if let Err(e) = crate::ui::remote::set_group(&instance, group) {
+                    if let Err(e) = crate::app::remote::set_group(&instance, group) {
                         eprintln!("group: {e:#}");
                     }
                 });
@@ -415,6 +412,6 @@ fn saved_history(batches: &[Batch], instances: &[Instance]) -> Vec<(String, hist
 
 fn swap_hint() -> String {
     let grid = settings::HOTKEYS.iter().find(|(label, _)| *label == "Zurück zum Raster").map_or("ctrl+alt+g", |(_, chord)| chord);
-    let keys = crate::ui::settings_window::chord_keys(grid).join(if cfg!(target_os = "macos") { "" } else { "+" });
+    let keys = crate::core::settings::chord_keys(grid).join(if cfg!(target_os = "macos") { "" } else { "+" });
     trf("× beendet das Spiel · %@ zurück zum Raster", &[&keys])
 }

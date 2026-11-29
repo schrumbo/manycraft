@@ -10,7 +10,7 @@ use freya::engine::prelude::AlphaType;
 use freya::prelude::*;
 
 use crate::core::i18n::{tr, trf};
-use crate::ui::catalog;
+use crate::app::catalog;
 use crate::view::commands::Shortcut;
 use crate::view::icons::{Icon, icon};
 use crate::view::kit::button::{Button, Look};

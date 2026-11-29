@@ -8,6 +8,7 @@ use super::place::Rect;
 static CENTER: Mutex<Option<(i32, i32)>> = Mutex::new(None);
 
 /// Remembers the middle of the manager's `frame`, for windows that should open on its monitor.
+#[cfg_attr(not(test), expect(dead_code))]
 pub fn note_center(frame: Rect) {
     *CENTER.lock().unwrap_or_else(|e| e.into_inner()) = Some((frame.x + (frame.w / 2) as i32, frame.y + (frame.h / 2) as i32));
 }
@@ -78,6 +79,7 @@ pub fn set_badge(count: usize) {
 }
 
 /// The title of the manager window: the count of accounts that need attention where no dock badge shows it.
+#[cfg(not(target_os = "windows"))]
 pub fn title(attention: usize) -> String {
     if attention == 0 || cfg!(target_os = "macos") { "Manycraft".to_owned() } else { format!("Manycraft ({attention})") }
 }

@@ -9,7 +9,7 @@ use uuid::Uuid;
 
 use crate::app::event::Event as AppEvent;
 use crate::core::i18n::{tr, trf};
-use crate::ui::{forms, remote};
+use crate::app::{forms, remote};
 use crate::view::accounts::off;
 use crate::view::kit::Bounds;
 use crate::view::kit::menu::{self, Item, Menu};

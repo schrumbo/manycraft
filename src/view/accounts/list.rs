@@ -4,7 +4,7 @@ use uuid::Uuid;
 use super::work::{Check, save_proxy, test_proxy};
 use super::{Line, context, face, pick, tone_color};
 use crate::core::i18n::{tr, trf};
-use crate::ui::forms::proxy_problem;
+use crate::app::forms::proxy_problem;
 use crate::view::drive::use_spot;
 use crate::view::icons::{Icon, icon};
 use crate::view::kit::badge::Tone;

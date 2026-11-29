@@ -25,7 +25,7 @@ use crate::app::reduce::reduce;
 use crate::core::i18n::{tr, trf};
 use crate::core::{awake, discord, drive, fit, game_window, phone, settings};
 use crate::runner::{self, Pixels, Runtime, Update};
-use crate::ui::route::{self, Route};
+use crate::app::route::{self, Route};
 
 const COALESCE: Duration = Duration::from_millis(40);
 const POPUP_TOGGLE: Duration = Duration::from_millis(300);
@@ -363,7 +363,7 @@ impl Store {
                 };
                 let Some(rt) = runtime else { return };
                 if let Some(pid) = pid {
-                    crate::ui::native::allow_foreground(pid);
+                    crate::core::manager_window::allow_foreground(pid);
                 }
                 let window = if before.is_none() { native::place() } else { None };
                 let shown = rt.borrow_mut().show(&key, pid, before.as_deref(), before_pid, skipped, window);
@@ -459,7 +459,7 @@ impl Store {
             Effect::SaveColor { ids, color } => {
                 let (tx, rx) = async_channel::bounded(1);
                 let _ = std::thread::Builder::new().name("color".into()).spawn(move || {
-                    let _ = tx.send_blocking(crate::ui::remote::set_color(&ids, color));
+                    let _ = tx.send_blocking(crate::app::remote::set_color(&ids, color));
                 });
                 spawn_in_window(async move {
                     if let Ok(Err(e)) = rx.recv().await {
@@ -471,7 +471,7 @@ impl Store {
             }
             Effect::RememberConduct { batch, server, hash } => {
                 let _ = std::thread::Builder::new().name("conduct".into()).spawn(move || {
-                    if let Err(e) = crate::ui::remote::remember_conduct(&batch, &server, &hash) {
+                    if let Err(e) = crate::app::remote::remember_conduct(&batch, &server, &hash) {
                         eprintln!("conduct: {e:#}");
                     }
                 });
@@ -500,7 +500,7 @@ impl Store {
             Effect::NetworkBack => *self.back.write() += 1,
             Effect::RememberAccount { instance, account } => {
                 std::thread::spawn(move || {
-                    if let Err(e) = crate::ui::remote::remember_account(&instance, account) {
+                    if let Err(e) = crate::app::remote::remember_account(&instance, account) {
                         eprintln!("last account: {e:#}");
                     }
                 });
@@ -531,7 +531,7 @@ impl Store {
         if side.badge != attention {
             side.badge = attention;
             if !drive::fenced("badge", attention) {
-                crate::ui::native::set_badge(attention);
+                crate::core::manager_window::set_badge(attention);
             }
         }
     }
@@ -583,8 +583,6 @@ impl Store {
                     }
                 }
             }
-            Route::Instance(id) => ui.page.set(Page::Instance(id)),
-            Route::Settings(_) => ui.page.set(Page::Settings(Default::default())),
         }
     }
 
@@ -667,7 +665,7 @@ impl Store {
             if let Ok(Some(fit)) = rx.recv().await
                 && !fit.fits()
             {
-                self.dispatch(Event::Error(crate::ui::model::fit_line(count, memory_mb, &fit)));
+                self.dispatch(Event::Error(crate::app::model::fit_line(count, memory_mb, &fit)));
             }
         });
     }

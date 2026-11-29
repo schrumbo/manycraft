@@ -14,7 +14,7 @@ use crate::app::event::Event;
 use crate::core::i18n::{tr, trf};
 use crate::core::phone::{self, Secret, Service, Slot};
 use crate::core::settings;
-use crate::ui::theme::phone_qr;
+use crate::view::theme::phone_qr;
 use crate::view::kit::button::Button;
 use crate::view::kit::field::Field;
 use crate::view::kit::group::{Line, group, note, status};

@@ -333,7 +333,7 @@ pub fn running_line(f: &Facts, since: Option<Instant>) -> Option<String> {
         (n, None) => trf("%lld laufen", &[&n]),
         (n, Some(up)) => trf("%1$lld laufen seit %2$@", &[&n, &up]),
     };
-    Some(if f.memory_mb > 0 { format!("{head} · {}", crate::ui::forms::memory_label(u32::try_from(f.memory_mb).unwrap_or(u32::MAX))) } else { head })
+    Some(if f.memory_mb > 0 { format!("{head} · {}", crate::app::forms::memory_label(u32::try_from(f.memory_mb).unwrap_or(u32::MAX))) } else { head })
 }
 
 /// "Minecraft 26.3 · Fabric · 12 Mods" for the toolbar, without what the name already says.
@@ -357,7 +357,7 @@ pub fn subtitle(made: &Instance) -> String {
 
 /// "26.3-rc1 · Vorabversion" for the version pickers; a release is just its id.
 pub fn version_text(v: &crate::core::versions::GameVersion) -> String {
-    crate::ui::versions::kind_label(v.kind).map_or_else(|| v.id.clone(), |k| format!("{} · {k}", v.id))
+    kind_label(v.kind).map_or_else(|| v.id.clone(), |k| format!("{} · {k}", v.id))
 }
 
 /// Notes when each running game started, so the page can say how long it runs. Lives in the shell, so leaving the
@@ -592,6 +592,17 @@ pub fn use_extras(extras: Vec<Extra>) {
     latest.set_if_modified(extras);
     use_side_effect_with_deps(&ids, move |_| tab_extras.set(latest.peek().clone()));
     use_drop(move || tab_extras.set(Vec::new()));
+}
+
+fn kind_label(kind: crate::core::versions::Kind) -> Option<String> {
+    use crate::core::versions::Kind;
+    match kind {
+        Kind::Release => None,
+        Kind::Snapshot => Some(tr("Snapshot")),
+        Kind::PreRelease => Some(tr("Vorabversion")),
+        Kind::OldBeta => Some(tr("Alte Beta")),
+        Kind::OldAlpha => Some(tr("Alte Alpha")),
+    }
 }
 
 #[cfg(test)]

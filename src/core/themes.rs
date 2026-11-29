@@ -246,40 +246,6 @@ impl Token {
         }
     }
 
-    /// Whether a palette must name this token.
-    pub fn required(self) -> bool {
-        Self::REQUIRED.contains(&self)
-    }
-
-    /// What the token colours, for the schema help.
-    pub fn purpose(self) -> String {
-        match self {
-            Token::Surface => tr("Fensterhintergrund"),
-            Token::Sidebar => tr("Seitenleiste"),
-            Token::Raised => tr("Kacheln, Listen und Blätter"),
-            Token::Sunken => tr("Eingabefelder und leere Kacheln"),
-            Token::Control => tr("Tasten und Umschalter"),
-            Token::Separator => tr("Trennlinien"),
-            Token::Text1 => tr("Haupttext"),
-            Token::Text2 => tr("Nebentext"),
-            Token::Text3 => tr("Hinweise und Platzhalter"),
-            Token::Accent => tr("Hauptaktion und Auswahl"),
-            Token::AccentText => tr("Text in Akzentfarbe"),
-            Token::OnAccent => tr("Text auf der Akzentfarbe"),
-            Token::Attention => tr("Braucht dich"),
-            Token::AttentionText => tr("Text für „Braucht dich“"),
-            Token::OnAttention => tr("Text auf „Braucht dich“"),
-            Token::Danger => tr("Abgestürzt und Löschen"),
-            Token::DangerText => tr("Text für Fehler"),
-            Token::OnDanger => tr("Text auf der Fehlerfarbe"),
-            Token::Success => tr("Spielt"),
-            Token::SuccessText => tr("Text für „Spielt“"),
-            Token::FocusRing => tr("Tastaturfokus"),
-            Token::TileRing => tr("Ring der gewählten Kachel"),
-            Token::Selection => tr("Hintergrund gewählter Zeilen"),
-            Token::Scrim => tr("Abdunklung hinter Blättern"),
-        }
-    }
 }
 
 /// The contrast every palette is held to: a token against the tokens it sits on.

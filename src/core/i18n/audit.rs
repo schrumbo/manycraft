@@ -15,7 +15,7 @@ const TEXT_CALLS: &[&str] = &[
 ];
 const TEXT_TYPES: &[&str] = &["Button", "Chip", "Switch", "Stepper", "Select", "Segmented", "Sheet", "Row", "Item", "Line", "Field", "Drop", "Segment", "Tooltip"];
 const NOT_TRANSLATED: &[&str] = &[
-    "Manycraft", "Modrinth", "Minecraft", "Fabric", "Quilt", "Forge", "NeoForge", "Iris", "Prism", "Telegram", "Discord", "OpenGL", "Vulkan", "Deutsch", "English", "Alt", "Win", "Microsoft", "Java", "-XX:+UseG1GC",
+    "Manycraft", "Modrinth", "Minecraft", "Fabric", "Quilt", "Forge", "NeoForge", "Iris", "Prism", "Telegram", "Discord", "OpenGL", "Vulkan", "Deutsch", "English", "Alt", "Win", "Microsoft", "Java", "-XX:+UseG1GC", "Ünicode",
 ];
 const GERMAN_WORDS: &[&str] = &[
     "der", "die", "das", "und", "nicht", "ist", "wird", "für", "mit", "kein", "keine", "oder", "noch", "bitte", "wurde", "werden", "sind", "bei", "nach", "über", "zum", "zur", "dem", "den", "ein", "eine", "auf",
@@ -479,7 +479,7 @@ fn german_strays(sources: &[Source], keys: &HashSet<&str>) -> Vec<String> {
 
 fn local_formats(sources: &[Source]) -> Vec<String> {
     let mut out = Vec::new();
-    for source in sources.iter().filter(|s| !s.path.starts_with("src/ui/") && !s.path.starts_with("src/bin/")) {
+    for source in sources {
         let t = &source.toks;
         for (i, tok) in t.iter().enumerate() {
             if tok.is(Kind::Ident, "format") && t.get(i + 1).is_some_and(|n| n.is(Kind::Punct, "(")) && i > 0 && t[i - 1].is(Kind::Punct, ".") {

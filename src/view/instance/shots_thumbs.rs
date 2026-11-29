@@ -9,7 +9,7 @@ use freya::engine::prelude::AlphaType;
 use freya::prelude::*;
 
 use crate::core::shots;
-use crate::ui::theme::files;
+use crate::view::theme::files;
 use crate::view::icons::{Icon, icon};
 use crate::view::kit::{off_ui, use_theme};
 use crate::view::theme::iconsize;

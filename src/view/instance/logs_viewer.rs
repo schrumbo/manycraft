@@ -12,7 +12,7 @@ use super::logs_lines::{Level, Line, on_line, utf16, wrap_rows};
 use super::logs_select::{Selection, Spot, byte_at};
 use super::shots_parts::Same;
 use crate::core::i18n::{tr, trf};
-use crate::ui::theme::{files, tint};
+use crate::view::theme::{files, tint};
 use crate::view::commands::Shortcut;
 use crate::view::drive::use_spot;
 use crate::view::kit::menu::{self, Item, Menu};

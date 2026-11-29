@@ -1,8 +1,6 @@
 //! The application state every front end shows: accounts, instances, batches, games with their phase, chat, history and the updater.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 
 use uuid::Uuid;
@@ -398,8 +396,6 @@ pub struct Model {
     pub history: HashMap<String, history::Log>,
     /// What the updater has found, downloaded and kept.
     pub updates: Updates,
-    /// Packs and Prism instances being imported, oldest first.
-    pub imports: Vec<Import>,
     /// Batches being written as a `.mrpack`, by id.
     pub exporting: HashSet<String>,
     /// Why the last message to the phone did not arrive, until one does.
@@ -479,16 +475,6 @@ impl Said {
             row.delivery = delivery;
         }
     }
-}
-
-/// An import as the sidebar shows it.
-#[derive(Clone, Debug)]
-pub struct Import {
-    pub id: u64,
-    pub name: String,
-    pub percent: Option<u8>,
-    /// Set to stop the import; the row stays until it stopped.
-    pub cancel: Arc<AtomicBool>,
 }
 
 /// Where the updater is, as the sidebar footer and Settings show it.
@@ -954,6 +940,26 @@ pub fn status(i: &Game, preparing: Option<u8>) -> String {
     }
 }
 
+/// What a bulk start under way says: how far it is and how many wait for free memory.
+pub fn run_line(run: &Run) -> String {
+    let line = trf("Startet %lld/%lld", &[&run.launched, &run.total]);
+    if run.memory == 0 {
+        return line;
+    }
+    let waiting = if run.memory == 1 { tr("1 wartet auf Arbeitsspeicher") } else { trf("%lld warten auf Arbeitsspeicher", &[&run.memory]) };
+    format!("{line} · {waiting}")
+}
+
+/// What `count` instances of `each_mb` need against the memory that is free, as one German line.
+pub fn fit_line(count: u32, each_mb: u32, fit: &crate::core::fit::Fit) -> String {
+    let label = |mb: u64| super::forms::memory_label(u32::try_from(mb).unwrap_or(u32::MAX));
+    let free = super::forms::free_memory_label(fit.free_mb);
+    if count == 1 {
+        return trf("Ein Account braucht %@, dein PC hat %@ frei", &[&label(fit.needed_mb), &free]);
+    }
+    trf("%lld Accounts × %@ = %@, dein PC hat %@ frei", &[&count, &label(u64::from(each_mb)), &label(fit.needed_mb), &free])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1231,5 +1237,17 @@ mod tests {
             m.receive_chat(said("1", "A", Some("Notch"), &n.to_string()), Some("s"), true, t0 + Duration::from_millis(n), 100);
         }
         assert!(m.chat_recent.len() <= 512);
+    }
+
+    #[test]
+    fn the_fit_line_names_what_is_needed_and_what_is_free() {
+        use crate::core::fit::Fit;
+        crate::core::i18n::init("de");
+        let fit = |needed_mb, free_mb| Fit { needed_mb, free_mb, suggested_count: 0 };
+        assert_eq!(fit_line(50, 2048, &fit(102_400, 32_768)), "50 Accounts × 2 GB = 100 GB, dein PC hat 32 GB frei");
+        assert_eq!(fit_line(3, 2560, &fit(7680, 4096)), "3 Accounts × 2,5 GB = 7,5 GB, dein PC hat 4 GB frei");
+        assert_eq!(fit_line(1, 8192, &fit(8192, 4096)), "Ein Account braucht 8 GB, dein PC hat 4 GB frei");
+        assert_eq!(fit_line(1, 2048, &fit(2048, 2040)), "Ein Account braucht 2 GB, dein PC hat 1,9 GB frei");
+        assert_eq!(fit_line(2, 2048, &fit(4096, 2047)), "2 Accounts × 2 GB = 4 GB, dein PC hat 1,9 GB frei");
     }
 }

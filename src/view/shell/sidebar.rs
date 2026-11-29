@@ -205,7 +205,7 @@ fn batch_lines(m: &Model) -> Vec<BatchLine> {
             let attention = m.attention_count(Some(&b.id));
             let run = m.run(Some(&b.id));
             let hint = match (total, running) {
-                _ if run.is_some() => run.as_ref().map(crate::ui::model::run_line).unwrap_or_default(),
+                _ if run.is_some() => run.as_ref().map(crate::app::model::run_line).unwrap_or_default(),
                 (0, _) => tr("Noch keiner da."),
                 (1, 0) if attention == 0 => tr("Schläft noch."),
                 (_, 0) if attention == 0 => trf("Alle %lld schlummern.", &[&total]),
@@ -459,7 +459,7 @@ fn update_row(t: &Theme, store: Store, updates: &Updates, launching: bool) -> Op
     };
     let el = match updates.status.clone() {
         UpdateStatus::Ready { version } => {
-            let blocked = if launching { Some(crate::ui::updates::launching_line()) } else { want_blocked(&Want::RestartToUpdate) };
+            let blocked = if launching { Some(crate::view::updates::launching_line()) } else { want_blocked(&Want::RestartToUpdate) };
             let restart = Button::new("nav.update.restart", tr("Neu starten")).primary().disabled(blocked.clone()).on_press(ask(Want::RestartToUpdate));
             let tip = blocked.unwrap_or_else(|| trf("Version %@ ist geladen und wird beim Beenden installiert.", &[&version]));
             WithTip::new(Some(tip), row("nav.update.ready", tr("Update bereit"), Icon::Download).trailing(restart)).into_element()

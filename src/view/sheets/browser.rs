@@ -25,9 +25,9 @@ use crate::core::modrinth::{self, Filter, Hit, Kind, Page, Resolved, Search, Sor
 use crate::core::packs::{self, Installed};
 use crate::core::versions::{GameVersion, shown};
 use crate::core::worlds::{self, World};
-use crate::ui::catalog;
-use crate::ui::forms::{self, Problem, downloads_short};
-use crate::ui::remote;
+use crate::app::catalog;
+use crate::app::forms::{self, Problem, downloads_short};
+use crate::app::remote;
 use crate::view::drive::use_spot;
 use crate::view::icons::{Icon, icon};
 use crate::view::kit::button::Button;

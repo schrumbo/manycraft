@@ -1,4 +1,4 @@
-//! The drive tool's side in the Freya window: the same line protocol as the GPUI shell, answered on the UI thread.
+//! The drive tool's side in the Freya window: its line protocol, answered on the UI thread.
 //! Input goes in as platform events of this window only, so nothing reaches the owner's mouse, keyboard or clipboard.
 
 mod spots;

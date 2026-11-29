@@ -4,9 +4,9 @@ use freya::prelude::*;
 
 use crate::core::i18n::tr;
 use crate::core::modrinth::{Details, Kind};
-use crate::ui::catalog;
-use crate::ui::forms::{self, Problem};
-use crate::ui::remote;
+use crate::app::catalog;
+use crate::app::forms::{self, Problem};
+use crate::app::remote;
 use crate::view::kit::button::Button;
 use crate::view::kit::markdown::{self, Block};
 use crate::view::kit::open_external;

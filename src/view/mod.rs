@@ -1,4 +1,4 @@
-//! The Freya front end, behind the `freya` feature: the same core and runner as the GPUI shell, drawn with Freya.
+//! The Freya front end: the core and runner, drawn with Freya.
 
 mod accounts;
 mod alert;

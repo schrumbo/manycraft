@@ -12,7 +12,7 @@ use crate::core::instance::DEFAULT_MEMORY_MB;
 use crate::core::options::{self, Gpu, MEMORY_FLOOR_MB, MEMORY_MIN_FLOOR_MB};
 use crate::core::paths;
 use crate::core::settings;
-use crate::ui::{forms, remote};
+use crate::app::{forms, remote};
 use crate::view::kit::button::Button;
 use crate::view::kit::field::Field;
 use crate::view::kit::group::{Line, titled};

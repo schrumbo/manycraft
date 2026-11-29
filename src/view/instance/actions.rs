@@ -9,8 +9,8 @@ use crate::core::instance::Instance;
 use crate::core::mrpack;
 use crate::core::origin;
 use crate::core::snapshot::Reason;
-use crate::ui::forms;
-use crate::ui::{remote, transfer};
+use crate::app::forms;
+use crate::app::remote;
 use crate::view::icons::Icon;
 use crate::view::kit::sheet::{self, Card, Primary};
 use crate::view::kit::{Live, off_ui, toast};
@@ -154,11 +154,11 @@ pub(crate) fn shortcut(store: Store, id: &str) {
 pub(crate) fn export(store: Store, id: &str) {
     let m = store.model.peek();
     let Some(made) = m.instance(id).filter(|i| !m.exporting.contains(&i.id)) else { return };
-    let (id, title, suggested) = (made.id.clone(), tr("Exportieren"), transfer::file_name(&made.name));
+    let (id, title, suggested) = (made.id.clone(), tr("Exportieren"), crate::core::mrpack::file_name(&made.name));
     drop(m);
     spawn_in_window(async move {
         let Some(Some(path)) = off_ui(move || native::save_file(&title, &suggested, "Modrinth", mrpack::EXTENSION, None)).await else { return };
-        let path = transfer::with_extension(path);
+        let path = crate::core::mrpack::with_extension(path);
         let Some(made) = store.model.peek().instance(&id).cloned() else { return };
         let (id, name, out) = (made.id.clone(), made.name.clone(), path.clone());
         let mut model = store.model;
@@ -172,7 +172,7 @@ pub(crate) fn export(store: Store, id: &str) {
         let what = trf("„%@“ nicht exportiert.", &[&name]);
         match result {
             Some(Ok(())) => native::reveal(&path),
-            Some(Err(e)) if transfer::local_io(&e) => store.dispatch(Event::Error(format!("{what} {}", tr("Die Datei lässt sich nicht schreiben. Ist sie in einem anderen Programm offen?")))),
+            Some(Err(e)) if forms::local_io(&e) => store.dispatch(Event::Error(format!("{what} {}", tr("Die Datei lässt sich nicht schreiben. Ist sie in einem anderen Programm offen?")))),
             Some(Err(e)) => store.dispatch(Event::Error(forms::explain_as(what, &e).text)),
             None => store.dispatch(Event::Error(what)),
         }

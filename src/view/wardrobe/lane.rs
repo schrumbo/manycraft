@@ -8,7 +8,7 @@ use image::RgbaImage;
 use super::desk::{Look, Owns};
 use crate::core::skin_change::Model;
 use crate::core::wardrobe::Step;
-use crate::ui::forms::Problem;
+use crate::app::forms::Problem;
 
 /// One thing the lane does for an account.
 #[derive(Clone)]

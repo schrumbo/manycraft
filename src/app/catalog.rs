@@ -99,14 +99,10 @@ pub fn install(instance_dir: &Path, dir: &Path, project_id: &str, title: &str, f
     Ok(Installed { file, found })
 }
 
-/// Installs `version` of a project into `dir`. With `replacing`, the file of the version it replaces goes to the
-/// instance's trash first, the selection follows to the new file, and the trash entry comes back with what is
-/// installed now. A failure puts the old file back and leaves the selection as it was.
-pub fn install_version(instance_dir: &Path, dir: &Path, title: &str, version: &Version, replacing: Option<&str>, filter: &Filter) -> Result<(Installed, Option<String>)> {
-    install_version_counted(instance_dir, dir, title, version, replacing, filter, &|_, _| {})
-}
-
-/// Like [`install_version`], and tells `progress` how many bytes arrived of how many the server announced.
+/// Installs `version` of a project into `dir` and tells `progress` how many bytes arrived of how many the server
+/// announced. With `replacing`, the file of the version it replaces goes to the instance's trash first, the selection
+/// follows to the new file, and the trash entry comes back with what is installed now. A failure puts the old file back
+/// and leaves the selection as it was.
 pub fn install_version_counted(instance_dir: &Path, dir: &Path, title: &str, version: &Version, replacing: Option<&str>, filter: &Filter, progress: &(dyn Fn(u64, Option<u64>) + Sync)) -> Result<(Installed, Option<String>)> {
     let found = modrinth::version_ref(title, version)?;
     swap_in(instance_dir, dir, filter.kind, found, replacing, |found| {
@@ -151,7 +147,7 @@ fn swap_in(instance_dir: &Path, dir: &Path, kind: Kind, found: ModRef, replacing
     Ok((Installed { file, found }, entry))
 }
 
-/// Undoes [`install_version`]: the installed `current` file goes to the trash unless it is gone already, the `entry`
+/// Undoes [`install_version_counted`]: the installed `current` file goes to the trash unless it is gone already, the `entry`
 /// of the old file comes back as `previous` and the selection follows. A failure leaves files and selection as they
 /// were, with `entry` still in the trash to try again.
 pub fn switch_back(instance_dir: &Path, dir: &Path, kind: Kind, current: &str, entry: &str, previous: &str) -> Result<()> {

@@ -2,10 +2,6 @@
 
 use crate::core::drive;
 
-/// The name the notifications go out under.
-#[cfg(any(target_os = "windows", target_os = "macos"))]
-const AUMID: &str = "io.github.schrumbo.manycraft";
-
 /// Shows a notification with `title` and `body` that replaces the one of the same `tag`; a click on it sends `tag` to `clicks`.
 pub fn show(tag: &str, title: &str, body: &str, clicks: &async_channel::Sender<String>) {
     if drive::fenced("notify", format!("{title} | {body}")) {
@@ -56,11 +52,11 @@ mod os {
         if let Some(n) = NOTIFIER.with_borrow(Clone::clone) {
             return Ok(n);
         }
-        let named = windows_registry::CURRENT_USER.create(format!(r"Software\Classes\AppUserModelId\{}", super::AUMID)).and_then(|key| key.set_string("DisplayName", "Manycraft"));
+        let named = windows_registry::CURRENT_USER.create(format!(r"Software\Classes\AppUserModelId\{}", crate::core::APP_ID)).and_then(|key| key.set_string("DisplayName", "Manycraft"));
         if let Err(e) = named {
             eprintln!("notification name: {e}");
         }
-        let n = ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(super::AUMID))?;
+        let n = ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(crate::core::APP_ID))?;
         NOTIFIER.with_borrow_mut(|slot| *slot = Some(n.clone()));
         Ok(n)
     }
@@ -96,7 +92,7 @@ mod os {
         {
             static APP: std::sync::Once = std::sync::Once::new();
             APP.call_once(|| {
-                let _ = notify_rust::set_application(super::AUMID);
+                let _ = notify_rust::set_application(crate::core::APP_ID);
             });
         }
         let mut note = notify_rust::Notification::new();

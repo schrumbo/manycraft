@@ -31,7 +31,7 @@ use crate::core::account::{Account, AccountKind, COLORS};
 use crate::core::history::Kind;
 use crate::core::i18n::{tr, trf};
 use crate::core::prism::AccountImport;
-use crate::ui::forms::{Problem, offline_name_problem, proxy_display};
+use crate::app::forms::{Problem, offline_name_problem, proxy_display};
 
 pub use work::{add_to_batch, ask_remove, import_prism, look_for_prism, off};
 
@@ -311,7 +311,7 @@ pub fn color_items(store: Store, ids: Vec<Uuid>) -> Vec<Item> {
     (0..COLORS.len() as u8)
         .map(|n| {
             let ids = ids.clone();
-            Item::new(format!("accounts.color.{n}"), crate::ui::identity::name(n), move |_| store.dispatch(crate::app::event::Event::Recolor { ids: ids.clone(), color: n })).checked(current == Some(n))
+            Item::new(format!("accounts.color.{n}"), color_name(n), move |_| store.dispatch(crate::app::event::Event::Recolor { ids: ids.clone(), color: n })).checked(current == Some(n))
         })
         .collect()
 }
@@ -417,7 +417,7 @@ pub fn tone_color(t: &Theme, tone: Tone) -> Color {
 pub fn online_text(online: Option<u64>) -> String {
     match online {
         Some(u64::MAX) => tr("Jetzt"),
-        Some(at) => crate::ui::instance_files::when(i64::try_from(at).unwrap_or(i64::MAX)),
+        Some(at) => crate::app::forms::when(i64::try_from(at).unwrap_or(i64::MAX)),
         None => "—".to_owned(),
     }
 }
@@ -823,6 +823,12 @@ pub fn focus_filter(store: Store) {
     }
     let mut at = ui.accounts.focus_filter;
     at.set(Some(Instant::now()));
+}
+
+const COLOR_NAMES: [&str; COLORS.len()] = ["Violett", "Pink", "Limette", "Mint", "Sand", "Indigo", "Kupfer", "Silber"];
+
+fn color_name(index: u8) -> String {
+    tr(COLOR_NAMES[usize::from(index) % COLOR_NAMES.len()])
 }
 
 #[cfg(test)]

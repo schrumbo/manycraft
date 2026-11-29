@@ -69,7 +69,7 @@ fn notice(t: &Theme, color: Color, text: String) -> Element {
 }
 
 /// A problem in words, with its technical detail one click away.
-pub fn problem_view(t: &Theme, id: &str, problem: &crate::ui::forms::Problem, mut open: State<bool>) -> Element {
+pub fn problem_view(t: &Theme, id: &str, problem: &crate::app::forms::Problem, mut open: State<bool>) -> Element {
     let mut column = rect().width(Size::fill()).spacing(space::XS).child(notice(t, t.danger_text, problem.text.clone()));
     if let Some(detail) = &problem.detail {
         let shown = *open.read();

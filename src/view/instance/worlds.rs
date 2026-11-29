@@ -17,9 +17,7 @@ use crate::core::i18n::{tr, trf};
 use crate::core::instance::{Final, Instance, games_dir};
 use crate::core::snapshot::{self, Snapshot};
 use crate::core::worlds::{self, Backup, Mode, Progress, Server, World};
-use crate::ui::forms::{self, Problem};
-use crate::ui::instance_files::{FileUndo, bytes, stamp, when};
-use crate::ui::theme::files;
+use crate::app::forms::{self, Problem, bytes, stamp, when};
 use crate::view::commands::{Extra, Shortcut};
 use crate::view::icons::{Icon, icon};
 use crate::view::kit::button::Button;
@@ -32,7 +30,17 @@ use crate::view::kit::text::{figure, heading, line, mono, para, secondary, stron
 use crate::view::kit::{Bounds, Live, after, button_focused, off_ui, toast, use_theme};
 use crate::view::native;
 use crate::view::store::{Store, use_store};
-use crate::view::theme::{Theme, control, font, frame, iconsize, space};
+use crate::view::theme::{Theme, control, files, font, frame, iconsize, space, tile};
+
+/// What undoing a change to the files of an instance brings back.
+enum FileUndo {
+    /// A world or screenshot went to the instance's trash as `entry`.
+    Deleted { instance: String, entry: String },
+    /// A backup replaced the world at `world`; the world before went to the trash as `replaced`, if there was one.
+    Restored { instance: String, world: PathBuf, replaced: Option<String> },
+    /// A world was copied to `world`.
+    Copied { instance: String, world: PathBuf },
+}
 
 const TICK: Duration = Duration::from_millis(120);
 const DOUBLE: Duration = Duration::from_millis(400);
@@ -1006,7 +1014,7 @@ fn thumb(t: &Theme, entry: &Entry) -> Element {
         Some(handle) => well.child(image(handle.clone()).width(Size::px(side)).height(Size::px(side)).aspect_ratio(AspectRatio::Max).image_cover(ImageCover::Center)),
         None => well.child(icon(t, if entry.lone { Icon::Download } else { Icon::Grid }, iconsize::L, t.text3)),
     };
-    if entry.lone { rect().opacity(crate::ui::theme::tile::DIMMED).child(well).into_element() } else { well.into_element() }
+    if entry.lone { rect().opacity(tile::DIMMED).child(well).into_element() } else { well.into_element() }
 }
 
 fn play_button(id: String, go: &Go) -> Button {

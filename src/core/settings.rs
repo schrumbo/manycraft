@@ -317,6 +317,28 @@ pub fn persist() -> Result<()> {
     save_to(&paths::data_dir(), active())
 }
 
+/// The keys of a chord like `ctrl+alt+right` as they are printed on this system's keyboard.
+pub fn chord_keys(chord: &str) -> Vec<String> {
+    let mac = cfg!(target_os = "macos");
+    chord
+        .split('+')
+        .map(|key| match key {
+            "ctrl" if mac => "⌃".to_owned(),
+            "ctrl" => super::i18n::tr("Strg"),
+            "alt" if mac => "⌥".to_owned(),
+            "alt" => "Alt".to_owned(),
+            "shift" if mac => "⇧".to_owned(),
+            "shift" => super::i18n::tr("Umschalt"),
+            "cmd" | "meta" | "super" => if mac { "⌘".to_owned() } else { "Win".to_owned() },
+            "left" => "←".to_owned(),
+            "right" => "→".to_owned(),
+            "up" => "↑".to_owned(),
+            "down" => "↓".to_owned(),
+            other => other.to_uppercase(),
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -483,5 +505,20 @@ mod tests {
         assert_eq!(s.reconnect.patient_secs, vec![1, MAX_SECS]);
         assert_eq!(s.reconnect.jitter_percent, 100);
         assert_eq!(s.crash_restart.max_attempts, MAX_ATTEMPTS);
+    }
+
+    #[test]
+    fn chords_print_as_keys() {
+        let keys = chord_keys("ctrl+alt+right");
+        assert_eq!(keys.len(), 3);
+        assert_eq!(keys[2], "→");
+        assert_eq!(chord_keys("ctrl+alt+g").last().map(String::as_str), Some("G"));
+    }
+
+    #[test]
+    fn every_hotkey_has_a_label_and_a_chord() {
+        for (label, chord) in HOTKEYS {
+            assert!(!label.is_empty() && chord.contains('+'));
+        }
     }
 }

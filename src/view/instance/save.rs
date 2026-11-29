@@ -8,8 +8,8 @@ use crate::core::i18n::{tr, trf};
 use crate::core::batch::ModRef;
 use crate::core::instance::{Instance, Loader};
 use crate::core::options::{Gpu, LaunchOptions, Renderer, WindowSize};
-use crate::ui::forms;
-use crate::ui::remote::{self, InstanceEdit};
+use crate::app::forms;
+use crate::app::remote::{self, InstanceEdit};
 use crate::view::kit::{off_ui, toast};
 use crate::view::store::Store;
 

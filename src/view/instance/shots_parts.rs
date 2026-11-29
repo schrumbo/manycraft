@@ -6,7 +6,7 @@ use crate::view::icons::{Icon, icon};
 use crate::view::kit::button::Button;
 use crate::view::kit::text::{heading, para};
 use crate::view::theme::{Theme, control, font, iconsize, space};
-use crate::ui::theme::{files, tile};
+use crate::view::theme::{files, tile};
 
 /// Shared data of a virtual list that is equal while it is the same allocation.
 pub struct Same<T>(pub Arc<T>);

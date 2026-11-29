@@ -5,7 +5,7 @@ use crate::core::companion;
 use crate::core::i18n::{tr, trf};
 use crate::core::install;
 use crate::core::instance::{Instance, Loader};
-use crate::ui::remote;
+use crate::app::remote;
 use crate::view::commands::Shortcut;
 use crate::view::drive::use_spot;
 use crate::view::icons::{Icon, icon};

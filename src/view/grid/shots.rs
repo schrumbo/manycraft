@@ -10,7 +10,7 @@ use freya::prelude::*;
 use crate::core::i18n::{tr, trf};
 use crate::core::shots::{self, Moment, Shot};
 use crate::core::trash;
-use crate::ui::forms;
+use crate::app::forms;
 use crate::view::instance::actions;
 use crate::view::instance::shots_parts::Same;
 use crate::view::instance::shots_thumbs::{Held, Source};
@@ -89,7 +89,7 @@ pub fn as_of(key: &str, m: &crate::app::model::Model) -> Option<String> {
     let game = m.games.get(key).filter(|g| g.connection && !g.phase.on_server())?;
     let taken = m.moments.get(&game.key)?.first()?.taken;
     let at = local(taken);
-    let when = if at.date_naive() == chrono::Local::now().date_naive() { crate::core::i18n::clock(at.time()) } else { crate::ui::instance_files::when(taken) };
+    let when = if at.date_naive() == chrono::Local::now().date_naive() { crate::core::i18n::clock(at.time()) } else { crate::app::forms::when(taken) };
     Some(trf("Stand %@", &[&when]))
 }
 
@@ -99,7 +99,7 @@ fn pictures(moments: &[Moment]) -> Vec<Picture> {
     moments
         .iter()
         .flat_map(|m| {
-            let title = crate::ui::instance_files::when(m.taken);
+            let title = crate::app::forms::when(m.taken);
             [&m.eyes, &m.above].map(|png| Picture { source: Source::Held(Held(Arc::clone(png))), stamp: m.taken, title: title.clone() })
         })
         .collect()

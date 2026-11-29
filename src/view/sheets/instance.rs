@@ -15,8 +15,8 @@ use crate::core::i18n::{tr, trc, trf};
 use crate::core::instance::{Instance, Loader};
 use crate::core::modrinth;
 use crate::core::versions::{GameVersion, Kind, shown};
-use crate::ui::forms::{self, Problem};
-use crate::ui::remote::{self, InstanceEdit};
+use crate::app::forms::{self, Problem};
+use crate::app::remote::{self, InstanceEdit};
 use crate::view::icons::{Icon, icon};
 use crate::view::instance::version_text;
 use crate::view::kit::button::Button;
@@ -492,7 +492,7 @@ impl Component for Create {
         if let Some(text) = strain_text(&press, memory, total) {
             memory_row = memory_row.below(strain_row(&t, flow, &press, text, t.danger_text));
         } else if let Some(fit) = press.snug {
-            memory_row = memory_row.hint(trf("%@. Das passt, wird aber knapp.", &[&crate::ui::model::fit_line(1, memory, &fit)]));
+            memory_row = memory_row.hint(trf("%@. Das passt, wird aber knapp.", &[&crate::app::model::fit_line(1, memory, &fit)]));
         } else {
             memory_row = memory_row.hint(tr("Pro Account."));
         }
@@ -554,7 +554,7 @@ fn strain_text(p: &Pressure, memory: u32, total: u64) -> Option<String> {
     if p.over {
         Some(trf("Das ist mehr, als dieser Rechner hat (%@).", &[&forms::memory_label(u32::try_from(total).unwrap_or(u32::MAX))]))
     } else {
-        p.tight.map(|fit| crate::ui::model::fit_line(1, memory, &fit))
+        p.tight.map(|fit| crate::app::model::fit_line(1, memory, &fit))
     }
 }
 

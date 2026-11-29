@@ -310,7 +310,7 @@ impl Command {
         })
     }
 
-    /// The name the drive tool and the GPUI shell use for it.
+    /// The name the drive tool uses for it.
     pub fn name(self) -> &'static str {
         match self {
             Command::OpenPalette => "OpenPalette",

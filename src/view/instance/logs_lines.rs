@@ -7,7 +7,7 @@ use uuid::Uuid;
 use crate::core::i18n::{date as day_text, tr, trf};
 use crate::core::logs::{self, Kind, LogFile};
 use crate::core::worlds::game_dirs;
-use crate::ui::instance_files::stamp;
+use crate::app::forms::stamp;
 
 /// The longest a line gets before it is cut for display.
 pub const SHOWN_CHARS: usize = 2000;

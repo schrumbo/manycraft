@@ -12,7 +12,7 @@ use crate::core::i18n::{tr, trf};
 use crate::core::skin_change::{self as change, Model};
 use crate::core::wardrobe::{self, Added, Fetched};
 use crate::core::drive;
-use crate::ui::forms::Problem;
+use crate::app::forms::Problem;
 use crate::view::kit::{Live, off_thread, toast};
 use crate::view::store::Store;
 
