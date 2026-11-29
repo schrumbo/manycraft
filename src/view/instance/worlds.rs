@@ -106,7 +106,7 @@ fn read(dir: &Path) -> Read {
         .collect();
     let snaps = snapshot::list(dir);
     let servers = worlds::servers(&dir.join("servers.dat"));
-    let server_icons = servers.iter().filter_map(|s| Some((s.address.clone(), servers::picture(s.icon.as_deref()?)?))).collect();
+    let server_icons = servers.iter().filter_map(|s| Some((s.address.clone(), crate::core::ping::icon(s.icon.as_deref()?)?))).collect();
     Read { worlds, backups, snaps, icons, servers, server_icons }
 }
 
@@ -1160,9 +1160,9 @@ impl Component for Worlds {
         let at = index_of(&selected, &slots);
         let snaps = current.as_ref().map(|s| s.snaps.clone()).unwrap_or_default();
         use_extras(page.extras(&slots, at, &snaps));
-        let proxied = page.pick.or(page.target).is_some_and(|a| store.model.read().account(a).is_some_and(|a| a.proxy.is_some()));
+        let proxy = page.pick.or(page.target).and_then(|a| store.model.read().account(a).and_then(|a| a.proxy.clone()));
         let addresses = current.as_ref().map(|s| s.servers.iter().map(|s| s.address.clone()).collect()).unwrap_or_default();
-        let pings = servers::use_pings(&page.id, addresses, proxied);
+        let pings = servers::use_pings(&page.id, addresses, proxy);
         let Some(scan) = current else {
             return rect().width(Size::fill()).height(Size::fill()).center().child(secondary(&t, tr("Welten werden gelesen …"))).into_element();
         };
@@ -1274,7 +1274,7 @@ impl Component for Worlds {
                 .servers
                 .iter()
                 .enumerate()
-                .map(|(at, s)| Line::Server(servers::Entry { at, server: s.clone(), go: page.play_server(&s.address), saved: scan.server_icons.get(&s.address).cloned(), ping: pinged.get(&s.address).cloned() }))
+                .map(|(at, s)| Line::Server(servers::Entry { at, server: s.clone(), go: page.play_server(&s.address), saved: scan.server_icons.get(&s.address).cloned(), ping: pinged.get(&s.address).cloned(), scope: (page.id.clone(), page.pick) }))
                 .collect();
             let side = column(wide)
                 .child(server_bar(&t, scan.servers.len()))

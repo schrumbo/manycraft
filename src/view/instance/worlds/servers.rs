@@ -9,10 +9,12 @@ use std::time::Instant;
 use freya::elements::image::ImageHandle;
 use freya::engine::prelude::AlphaType;
 use freya::prelude::*;
+use uuid::Uuid;
 
 use super::{DOUBLE, Go, play_button};
 use crate::core::motd::Span as Styled;
 use crate::core::ping::{self, Status};
+use crate::core::proxy::{self, Proxy};
 use crate::core::worlds::Server;
 use crate::view::icons::{Icon, icon};
 use crate::view::kit::row::Row;
@@ -36,26 +38,20 @@ pub(super) struct Pinged {
 /// The pings by address: absent while pending, None when the server did not answer.
 pub(super) type Pings = HashMap<String, Option<Rc<Pinged>>>;
 
-/// Decodes a server icon off the UI thread.
-pub(super) fn picture(png: &[u8]) -> Option<Picture> {
-    let image = image::load_from_memory(png).ok()?.to_rgba8();
-    Some((image.width(), image.height(), image.into_raw()))
-}
-
 pub(super) fn handle((w, h, rgba): Picture) -> Option<ImageHandle> {
     ImageHandle::from_rgba(w, h, Bytes::from(rgba), AlphaType::Unpremul)
 }
 
 type Reply = (String, Option<(Status, Option<Picture>)>);
 
-fn ping_all(list: Vec<String>, send: async_channel::Sender<Reply>) {
+fn ping_all(list: Vec<String>, through: Option<Proxy>, send: async_channel::Sender<Reply>) {
     let next = AtomicUsize::new(0);
     std::thread::scope(|s| {
         for _ in 0..WORKERS.min(list.len()) {
             s.spawn(|| {
                 while let Some(address) = list.get(next.fetch_add(1, Ordering::SeqCst)) {
-                    let found = ping::query(address, None).map(|status| {
-                        let pic = status.icon.as_deref().and_then(picture);
+                    let found = ping::query(address, through.as_ref()).map(|status| {
+                        let pic = status.icon.as_deref().and_then(ping::icon);
                         (status, pic)
                     });
                     if send.send_blocking((address.clone(), found)).is_err() {
@@ -67,16 +63,21 @@ fn ping_all(list: Vec<String>, send: async_channel::Sender<Reply>) {
     });
 }
 
-/// Pings every address once per change of the list; nothing goes out when `skip`, as for an account with a proxy.
-pub(super) fn use_pings(id: &str, addresses: Vec<String>, skip: bool) -> State<Pings> {
+/// Pings every address once per change of the list, through `proxy` when given; nothing goes out when the proxy does not parse.
+pub(super) fn use_pings(id: &str, addresses: Vec<String>, proxy: Option<String>) -> State<Pings> {
     let pings = use_state(Pings::new);
     let latest = use_hook(|| Rc::new(Cell::new(0u64)));
-    let deps = (id.to_owned(), addresses, skip);
-    use_side_effect_with_deps(&deps, move |(_, addresses, skip)| {
+    let deps = (id.to_owned(), addresses, proxy);
+    use_side_effect_with_deps(&deps, move |(_, addresses, proxy)| {
         let stamp = latest.get() + 1;
         latest.set(stamp);
         pings.soft(HashMap::clear);
-        if *skip || addresses.is_empty() {
+        let through = match proxy.as_deref().map(proxy::parse) {
+            Some(Ok(p)) => Some(p),
+            Some(Err(_)) => return,
+            None => None,
+        };
+        if addresses.is_empty() {
             return;
         }
         let mut list = Vec::new();
@@ -86,7 +87,7 @@ pub(super) fn use_pings(id: &str, addresses: Vec<String>, skip: bool) -> State<P
             }
         }
         let (send, receive) = async_channel::unbounded();
-        if off_thread("server-ping", move || ping_all(list, send)).is_none() {
+        if off_thread("server-ping", move || ping_all(list, through, send)).is_none() {
             return;
         }
         let latest = latest.clone();
@@ -113,6 +114,23 @@ pub(super) struct Entry {
     pub go: Go,
     pub saved: Option<ImageHandle>,
     pub ping: Option<Option<Rc<Pinged>>>,
+    pub scope: (String, Option<Uuid>),
+}
+
+impl Entry {
+    fn same(&self, other: &Self) -> bool {
+        let go = match (&self.go, &other.go) {
+            (Go::Ready(_), Go::Ready(_)) => true,
+            (Go::Off(a), Go::Off(b)) => a == b,
+            _ => false,
+        };
+        let ping = match (&self.ping, &other.ping) {
+            (None, None) | (Some(None), Some(None)) => true,
+            (Some(Some(a)), Some(Some(b))) => Rc::ptr_eq(a, b),
+            _ => false,
+        };
+        self.at == other.at && self.server == other.server && self.saved == other.saved && self.scope == other.scope && go && ping
+    }
 }
 
 fn readable(t: &Theme, rgb: (u8, u8, u8)) -> Color {
@@ -154,8 +172,8 @@ pub(super) struct ServerLine {
 }
 
 impl PartialEq for ServerLine {
-    fn eq(&self, _: &Self) -> bool {
-        false
+    fn eq(&self, other: &Self) -> bool {
+        self.chosen == other.chosen && self.entry.same(&other.entry)
     }
 }
 
@@ -204,5 +222,36 @@ impl Component for ServerLine {
                     run.call(());
                 }
             })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn entry(go: Go, scope: (&str, Option<Uuid>)) -> Entry {
+        let server = Server { name: "A".into(), address: "a.example".into(), icon: None };
+        Entry { at: 0, server, go, saved: None, ping: None, scope: (scope.0.into(), scope.1) }
+    }
+
+    #[test]
+    fn an_unchanged_entry_is_the_same_even_with_a_new_handler() {
+        let a = entry(Go::Ready(EventHandler::new(|()| {})), ("i", None));
+        assert!(a.same(&entry(Go::Ready(EventHandler::new(|()| {})), ("i", None))));
+        assert!(!a.same(&entry(Go::Ready(EventHandler::new(|()| {})), ("j", None))));
+        assert!(!a.same(&entry(Go::Ready(EventHandler::new(|()| {})), ("i", Some(Uuid::nil())))));
+        assert!(!a.same(&entry(Go::Off("x".into()), ("i", None))));
+        assert!(entry(Go::Off("x".into()), ("i", None)).same(&entry(Go::Off("x".into()), ("i", None))));
+        assert!(!entry(Go::Off("x".into()), ("i", None)).same(&entry(Go::Off("y".into()), ("i", None))));
+    }
+
+    #[test]
+    fn a_pending_entry_differs_from_a_missed_one() {
+        let mut a = entry(Go::Off("x".into()), ("i", None));
+        let mut b = a.clone();
+        a.ping = Some(None);
+        assert!(!a.same(&b));
+        b.ping = Some(None);
+        assert!(a.same(&b));
     }
 }
