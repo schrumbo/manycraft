@@ -20,6 +20,12 @@ pub mod level {
     pub const FLOAT: i16 = 512;
 }
 
+/// States shared by every control.
+pub mod state {
+    /// How faded a row or the action of a row looks while it cannot run.
+    pub const DISABLED: f32 = 0.55;
+}
+
 /// Tiles of the instance grid.
 pub mod tile {
     /// The shape tiles stay near, and the shape of a game's picture.
@@ -32,8 +38,6 @@ pub mod tile {
 
 /// The worlds, screenshots and logs of an instance.
 pub mod files {
-    /// How faded the action of a row looks while it cannot run.
-    pub const DISABLED: f32 = 0.55;
     /// Height of a world row.
     pub const WORLD_ROW: f32 = 52.;
     /// Side of a world icon.

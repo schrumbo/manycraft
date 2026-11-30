@@ -32,7 +32,7 @@ use crate::view::kit::text::{figure, heading, line, mono, para, secondary, stron
 use crate::view::kit::{Bounds, Live, after, button_focused, off_ui, toast, use_theme};
 use crate::view::native;
 use crate::view::store::{Store, use_store};
-use crate::view::theme::{Theme, control, files, font, frame, iconsize, space, tile};
+use crate::view::theme::{Theme, control, files, font, frame, iconsize, space, state, tile};
 
 /// What undoing a change to the files of an instance brings back.
 enum FileUndo {
@@ -1255,17 +1255,17 @@ fn thumb(t: &Theme, entry: &Entry) -> Element {
     if entry.lone { rect().opacity(tile::DIMMED).child(well).into_element() } else { well.into_element() }
 }
 
-fn play_button(id: String, go: &Go, focusable: bool) -> Element {
+fn play_button(id: String, go: &Go, placeholder: bool) -> Element {
     let mut b = Button::new(id, tr("Spielen")).glyph(Icon::Play);
-    if !focusable {
-        b = b.not_focusable();
+    if placeholder {
+        b = b.placeholder();
     }
     match go {
         Go::Ready(run) => {
             let run = run.clone();
             b.on_press(move |_| run.call(())).into_element()
         }
-        Go::Off(why) => rect().opacity(files::DISABLED).child(b.disabled(Some(why.clone()))).into_element(),
+        Go::Off(why) => rect().opacity(state::DISABLED).child(b.disabled(Some(why.clone()))).into_element(),
     }
 }
 
@@ -1279,7 +1279,7 @@ fn row(t: &Theme, page: &Page, at: usize, entry: &Entry) -> Element {
         }
         let mut actions = rect().horizontal().cross_align(Alignment::Center).spacing(space::S);
         if let Some(go) = entry.play.as_ref().filter(|_| !entry.playing) {
-            actions = actions.child(play_button(format!("instance.worlds.play.{at}"), go, true));
+            actions = actions.child(play_button(format!("instance.worlds.play.{at}"), go, false));
         }
         if let Some(slot) = page.slot(&entry.key) {
             actions = actions.child(More { id: format!("instance.worlds.more.{at}"), items: page.menu_items(&slot) });
@@ -1407,7 +1407,7 @@ impl Component for Worlds {
         let pings = servers::use_pings(&page.id, addresses, proxy, page.refresh, *store.ui.regained.read());
         let _ = page.writing.read();
         let fresh = page.fresh.read().clone();
-        let fresh_at = fresh.as_ref().and_then(|a| current.as_ref().and_then(|s| s.servers.iter().find(|v| v.address == *a).map(|v| v.at)));
+        let fresh_at = fresh.as_ref().and_then(|a| current.as_ref().and_then(|s| s.servers.iter().position(|v| v.address == *a)));
         let stacked = *width.read() < NARROW && !slots.is_empty();
         let shown = page.clone();
         use_side_effect_with_deps(&(fresh_at, stacked), move |(at, stacked)| {
@@ -1419,6 +1419,8 @@ impl Component for Worlds {
                 page.selected.soft(|s| *s = None);
                 let mut scroll = if stacked { page.scroll } else { page.server_scroll };
                 scroll.scroll_to(ScrollPosition::End, Direction::Vertical);
+                after(TICK).await;
+                page.fresh.soft(|f| *f = None);
             });
         });
         let Some(scan) = current else {

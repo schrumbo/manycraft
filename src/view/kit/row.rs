@@ -7,7 +7,7 @@ use super::text::{caption, line};
 use super::{ring, use_theme};
 use crate::view::drive::use_spot;
 use crate::view::icons::{Icon, icon};
-use crate::view::theme::{font, frame, iconsize, space};
+use crate::view::theme::{font, frame, iconsize, space, state};
 
 /// One row of a list or sidebar.
 #[derive(PartialEq)]
@@ -159,7 +159,7 @@ impl Component for Row {
             .spacing(space::S)
             .corner_radius(t.shape.small + 2.)
             .background(fill)
-            .opacity(if disabled { crate::view::theme::files::DISABLED } else { 1. })
+            .opacity(if disabled { state::DISABLED } else { 1. })
             .on_sized(spot)
             .cursor(if press.is_some() { CursorIcon::Pointer } else { CursorIcon::Default })
             .on_pointer_over(move |_| {

@@ -257,8 +257,8 @@ impl Component for ServerLine {
         let (key_go, menu_go) = (go.clone(), go.clone());
         let menu_server = e.server.clone();
         let row = row
-            .reveal(play_button(format!("instance.servers.play.{at}"), &play, true))
-            .reserve(play_button(format!("instance.servers.room.{at}"), &play, false))
+            .reveal(play_button(format!("instance.servers.play.{at}"), &play, false))
+            .reserve(play_button(format!("instance.servers.room.{at}"), &play, true))
             .autofocus(e.focus)
             .on_press(move |()| {
                 press_page.pick_server(at);

@@ -32,12 +32,12 @@ pub enum Column {
     Attempts,
 }
 
-const ACCOUNT_W: f32 = 136.;
+const ACCOUNT_W: f32 = 160.;
 const SINCE_W: f32 = 112.;
 const STATUS_W: f32 = 136.;
 const ATTEMPTS_W: f32 = 64.;
 const FLEX_MIN: f32 = 112.;
-const CHAR_W: f32 = 6.;
+const CHAR_W: f32 = 8.;
 /// The width of the preview of the row under the pointer.
 pub const PREVIEW_W: f32 = 192.;
 
