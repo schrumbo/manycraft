@@ -216,7 +216,7 @@ impl<P: Pixels> Real<P> {
         std::thread::Builder::new().name("fleet-send".into()).spawn(move || {
             while let Ok((key, message)) = outgoing.recv() {
                 if sender.send(&key, &message).is_err()
-                    && let ToMod::ChatLine { id, .. } = message
+                    && let ToMod::ChatLine { id, .. } | ToMod::ChatClick { id, .. } = message
                 {
                     let outcome = crate::core::ipc::ChatOutcome::Refused(crate::core::ipc::ChatRefusal::Failed);
                     let _ = failed.send_blocking(Update::Ipc(crate::core::ipc::Event::Message { instance: key, message: crate::core::ipc::FromMod::ChatOutcome { id, outcome } }));

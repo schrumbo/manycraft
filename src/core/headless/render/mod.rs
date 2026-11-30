@@ -31,7 +31,7 @@ mod states;
 
 use serde_json::Value;
 
-pub use self::assets::{Assets, layered, shared};
+pub use self::assets::{Assets, VERSION, layered, shared};
 pub use self::environment::{Cardinal, Environment, Skybox};
 pub use self::skins::texture_hash;
 pub use self::entity::{Data, Display, DisplayKind, Entities, Entity, Hand, Item, MapPicture, Nobody, Pick, Pose, Profile, Skin, Text, slot};

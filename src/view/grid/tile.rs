@@ -471,24 +471,24 @@ pub(super) fn primary(store: Store, key: &str) {
     }
 }
 
-/// What a double press on game `key` does: its main action, except that a connection-only account takes a screenshot where
+/// What a double press on game `key` does: its main action, except that a connection-only account opens its dialog where
 /// the main action would switch the chat.
 pub(super) fn double_press(store: Store, key: &str) {
     let m = store.model.peek();
     let chat = m.games.get(key).is_some_and(|g| g.connection && !g.stopping && !g.hint.link_lost && m.session.pids.contains_key(key) && action_of(g, &m) == Some(Primary::Chat));
     drop(m);
     if chat {
-        store.dispatch(AppEvent::Capture(vec![key.to_owned()]));
+        crate::view::sheets::screen::open(store, key);
     } else {
         primary(store, key);
     }
 }
 
-/// What a key press on a focused tile or row does: Enter runs its main action, Space opens its history, Shift+Space stops
-/// what is selected.
+/// What a key press on a focused tile or row does: Enter does what a double press does, Space opens its history,
+/// Shift+Space stops what is selected.
 pub(super) fn keyed(store: Store, key: &str, e: &KeyboardEventData) {
     if e.key == Key::Named(NamedKey::Enter) {
-        primary(store, key);
+        double_press(store, key);
     } else if e.modifiers.contains(Modifiers::SHIFT) {
         if Command::StopSelected.available(store) {
             Command::StopSelected.run(store);

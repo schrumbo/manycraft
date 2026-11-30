@@ -24,6 +24,8 @@ pub struct Tip {
     pub text: String,
     pub lines: Vec<Vec<Run>>,
     pub anchor: Bounds,
+    /// Prefers the room above the control, so the line under it stays readable.
+    pub above: bool,
 }
 
 /// Wraps `child` so that resting the pointer on it shows `tip`. Listens to over and out, not enter and leave: those go
@@ -87,7 +89,7 @@ impl Component for WithTip {
                         after(REST).await;
                     }
                     if *hovered.peek() {
-                        ui.tip.set(Some(Tip { text, lines, anchor: *bounds.peek() }));
+                        ui.tip.set(Some(Tip { text, lines, anchor: *bounds.peek(), above: false }));
                         shown.set(true);
                     }
                 });
@@ -119,10 +121,9 @@ pub fn host(ui: Ui) -> Element {
     let (w, h) = *ui.window.read();
     let width = frame::TOOLTIP.min(w - space::L * 2.);
     let x = (tip.anchor.center().0 - width / 2.).clamp(space::S, (w - width - space::S).max(space::S));
-    let below = tip.anchor.y + tip.anchor.h + space::XS;
     let rows: usize = tip.lines.iter().map(|l| chat_text::plain(l).chars().count().div_ceil(WRAP).max(1)).sum();
     let tall = if tip.lines.is_empty() { 40. } else { 24. + rows as f32 * LINE };
-    let y = if below + tall > h { (tip.anchor.y - tall).max(space::S) } else { below };
+    let spot = place(&tip.anchor, tall, h, tip.above);
     let (ink, back) = if t.dark { (t.text1, t.control) } else { (t.surface, t.text1) };
     let body = if tip.lines.is_empty() {
         para(&t, tip.text, font::CALLOUT, ink).width(Size::auto()).into_element()
@@ -130,7 +131,10 @@ pub fn host(ui: Ui) -> Element {
         rect().spacing(0.).children(tip.lines.iter().map(|runs| paragraph_of(runs, ink, back))).into_element()
     };
     rect()
-        .position(Position::new_global().left(x).top(y))
+        .position(match spot {
+            Spot::Top(y) => Position::new_global().left(x).top(y),
+            Spot::Bottom(gap) => Position::new_global().left(x).bottom(gap),
+        })
         .layer(Layer::OverlayLevel(level::TIP))
         .width(Size::px(width))
         .cross_align(Alignment::Center)
@@ -144,6 +148,30 @@ pub fn host(ui: Ui) -> Element {
                 .child(body),
         )
         .into_element()
+}
+
+/// Where the tooltip sits: its top edge that far from the window's top, or its bottom edge that far from the window's bottom.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Spot {
+    Top(f32),
+    Bottom(f32),
+}
+
+fn place(anchor: &Bounds, tall: f32, window: f32, above: bool) -> Spot {
+    let below = anchor.y + anchor.h + space::XS;
+    if above {
+        if anchor.y - tall - space::XS >= space::S {
+            Spot::Bottom(window - anchor.y + space::XS)
+        } else if below + tall <= window {
+            Spot::Top(below)
+        } else {
+            Spot::Top(space::S)
+        }
+    } else if below + tall > window {
+        Spot::Top((anchor.y - tall).max(space::S))
+    } else {
+        Spot::Top(below)
+    }
 }
 
 fn paragraph_of(runs: &[Run], ink: Color, back: Color) -> Element {
@@ -174,4 +202,26 @@ fn paragraph_of(runs: &[Run], ink: Color, back: Color) -> Element {
         body = body.span(span);
     }
     body.into_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn at(y: f32) -> Bounds {
+        Bounds { x: 0., y, w: 50., h: 16. }
+    }
+
+    #[test]
+    fn a_tooltip_asking_for_room_above_sits_above_and_falls_below_only_when_there_is_none() {
+        assert_eq!(place(&at(200.), 40., 600., true), Spot::Bottom(600. - 200. + space::XS));
+        assert_eq!(place(&at(10.), 40., 600., true), Spot::Top(10. + 16. + space::XS));
+        assert_eq!(place(&at(10.), 40., 40., true), Spot::Top(space::S));
+    }
+
+    #[test]
+    fn the_usual_tooltip_sits_below_and_moves_up_at_the_window_edge() {
+        assert_eq!(place(&at(100.), 40., 600., false), Spot::Top(100. + 16. + space::XS));
+        assert_eq!(place(&at(580.), 40., 600., false), Spot::Top(580. - 40.));
+    }
 }

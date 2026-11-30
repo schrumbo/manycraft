@@ -133,7 +133,7 @@ struct Link {
     certificate: Option<Arc<ChatCertificate>>,
     signer: Option<Signer>,
     commands: Option<Tree>,
-    lines: Queue<(Option<u64>, String)>,
+    lines: Queue<(Option<u64>, String, bool)>,
     closed: bool,
     shown: Option<Shown>,
     screen: Screen,
@@ -231,13 +231,13 @@ impl Shared {
 
     /// Takes a typed line: refused at once when it cannot go out, otherwise it waits for its turn under the server's
     /// spam limit.
-    fn enqueue(&self, link: &mut Link, id: Option<u64>, text: &str) {
+    fn enqueue(&self, link: &mut Link, id: Option<u64>, text: &str, plain: bool) {
         let text = text.trim();
-        if let Some(why) = refusal(link, text) {
+        if let Some(why) = refusal(link, text, plain) {
             self.outcome(id, ChatOutcome::Refused(why));
             return;
         }
-        link.lines.push((id, text.to_owned()));
+        link.lines.push((id, text.to_owned(), plain));
         self.wake.notify_all();
     }
 
@@ -245,8 +245,8 @@ impl Shared {
     fn pump(&self, link: &mut Link) -> Option<Duration> {
         loop {
             match link.lines.next(Instant::now()) {
-                Next::Ready((id, text)) => {
-                    let outcome = match refusal(link, &text) {
+                Next::Ready((id, text, plain)) => {
+                    let outcome = match refusal(link, &text, plain) {
                         Some(why) => ChatOutcome::Refused(why),
                         None => match chat(link, &text) {
                             Ok(()) => ChatOutcome::Sent,
@@ -311,7 +311,7 @@ impl Shared {
 
     /// Reports the lines that never got their turn; they are not sent after a reconnect.
     fn drop_lines(&self, link: &mut Link) {
-        for (id, _) in link.lines.drain() {
+        for (id, ..) in link.lines.drain() {
             self.outcome(id, ChatOutcome::Refused(ChatRefusal::Dropped));
         }
     }
@@ -337,8 +337,9 @@ impl Shared {
                     write(&mut link, play::serverbound::CLIENT_COMMAND, Out::default().varint(PERFORM_RESPAWN))?;
                 }
             }
-            ToMod::ChatSend { text } => self.enqueue(&mut link, None, text),
-            ToMod::ChatLine { id, text } => self.enqueue(&mut link, Some(*id), text),
+            ToMod::ChatSend { text } => self.enqueue(&mut link, None, text, false),
+            ToMod::ChatLine { id, text } => self.enqueue(&mut link, Some(*id), text, false),
+            ToMod::ChatClick { id, text } => self.enqueue(&mut link, Some(*id), text, true),
             ToMod::Packs { policy } => link.packs = *policy,
             ToMod::Answer { id, accept } => self.answer(&mut link, id, *accept)?,
             ToMod::Click { menu, slot, click } => {
@@ -519,7 +520,7 @@ fn answer_pack(link: &mut Link, id: Uuid, accept: bool) -> Result<()> {
 }
 
 /// Why `text` cannot go out as a chat line right now, if it cannot.
-fn refusal(link: &Link, text: &str) -> Option<ChatRefusal> {
+fn refusal(link: &Link, text: &str, plain: bool) -> Option<ChatRefusal> {
     if link.phase != Phase::Play {
         return Some(ChatRefusal::NotInGame);
     }
@@ -528,6 +529,12 @@ fn refusal(link: &Link, text: &str) -> Option<ChatRefusal> {
     }
     if text.is_empty() || text.chars().any(|c| c == '§' || c < ' ' || c == '\u{7f}') {
         return Some(ChatRefusal::BadText);
+    }
+    if plain {
+        let Some(command) = text.strip_prefix('/') else { return Some(ChatRefusal::BadText) };
+        if matches!((&link.signer, &link.commands), (Some(_), Some(tree)) if !tree.signable(command).is_empty()) {
+            return Some(ChatRefusal::Signed);
+        }
     }
     None
 }
@@ -865,7 +872,7 @@ fn log_in(shared: &Shared, spec: &Spec, reader: &mut Reader) -> Result<Option<(L
             c::LOGIN_DISCONNECT => {
                 let json = r.string()?;
                 let value = serde_json::from_str(&json).unwrap_or(Value::String(json));
-                let (reason, cause) = dropped(text::line(&value));
+                let (reason, cause) = dropped(&value);
                 let cause = if verified && cause == DisconnectCause::Auth { DisconnectCause::ServerDown } else { cause };
                 return Ok(Some((reason, cause)));
             }
@@ -948,8 +955,9 @@ fn died() -> String {
     text::english("deathScreen.title").unwrap_or("You Died!").to_owned()
 }
 
-fn dropped(reason: Line) -> (Line, DisconnectCause) {
-    let cause = classify(&reason.keys, &reason.text);
+fn dropped(component: &Value) -> (Line, DisconnectCause) {
+    let reason = text::line(component);
+    let cause = classify(&reason.keys, &text::plain_english(component));
     (reason, cause)
 }
 
@@ -990,7 +998,7 @@ fn configuration(shared: &Shared, link: &mut Link, id: i32, r: &mut In, types: &
             let token = r.i32()?;
             write(link, s::PONG, Out::default().i32(token))?;
         }
-        c::DISCONNECT => return Ok(Some(dropped(text::line(&r.nbt()?)))),
+        c::DISCONNECT => return Ok(Some(dropped(&r.nbt()?))),
         c::FINISH_CONFIGURATION => {
             write(link, s::FINISH_CONFIGURATION, &mut Out::default())?;
             link.phase = Phase::Play;
@@ -1131,7 +1139,7 @@ fn playing(shared: &Shared, link: &mut Link, id: i32, r: &mut In, types: &[ChatT
             let token = r.i32()?;
             write(link, s::PONG, Out::default().i32(token))?;
         }
-        c::DISCONNECT => return Ok(Some(dropped(text::line(&r.nbt()?)))),
+        c::DISCONNECT => return Ok(Some(dropped(&r.nbt()?))),
         c::PLAYER_POSITION => teleported(shared, link, r)?,
         c::LOGIN | c::LEVEL_CHUNK_WITH_LIGHT | c::LIGHT_UPDATE | c::FORGET_LEVEL_CHUNK | c::BLOCK_UPDATE | c::BLOCK_ENTITY_DATA | c::SECTION_BLOCKS_UPDATE => {
             if id == c::LOGIN {
@@ -1442,6 +1450,20 @@ mod tests {
         Spec { key: "k".into(), address: "127.0.0.1:1".into(), name: "Dev".into(), uuid: Uuid::nil(), session: None, account: None, version: "26.3".into(), packs: Packs::Accept, pack_art: false, proxy: None, conduct: Vec::new() }
     }
 
+    #[test]
+    fn a_disconnect_is_classified_the_same_in_every_ui_language() {
+        let german = [("multiplayer.disconnect.ip_banned", "Dein Zugang wurde blockiert, tschüss"), ("disconnect.exceeded_packet_rate", "Zu viele Pakete"), ("disconnect.spam", "Zu viel geschrieben")];
+        for (key, cause) in [("multiplayer.disconnect.ip_banned", DisconnectCause::Banned), ("disconnect.exceeded_packet_rate", DisconnectCause::Kicked), ("disconnect.spam", DisconnectCause::Kicked)] {
+            let component = serde_json::json!({ "translate": key });
+            assert_eq!(dropped(&component).1, cause, "{key} in English");
+            let (shown, got) = super::super::lang::with_table(&german, || dropped(&component));
+            assert_eq!(got, cause, "{key} in German");
+            assert_ne!(shown.text, text::plain_english(&component), "the shown text is the localised one");
+        }
+        let plugin = serde_json::json!({ "text": "You are banned: ", "extra": [{ "translate": "multiplayer.disconnect.generic" }] });
+        assert_eq!(dropped(&plugin).1, DisconnectCause::Banned);
+    }
+
     fn shared() -> Shared {
         Shared::new(&spec(), std::sync::mpsc::channel().0)
     }
@@ -1661,6 +1683,40 @@ mod tests {
         let (id, sent) = frame(&mut server).expect("the chat line");
         assert_eq!(id, play::serverbound::CHAT);
         assert_eq!(sent.last().copied(), Some(1), "an unsigned message acknowledges nothing and carries no signature");
+    }
+
+    #[test]
+    fn a_clicked_command_goes_out_only_unsigned_and_only_as_a_command() {
+        use super::super::commands::Tree;
+        let shared = shared();
+        let now = now_millis();
+        let message = super::super::v777::ARGUMENTS.iter().position(|a| *a == "minecraft:message").unwrap() as u8;
+        let node = |flags: u8, children: &[u8], name: &str, parser: &[u8]| {
+            let mut out = vec![flags, children.len() as u8];
+            out.extend_from_slice(children);
+            if flags & 3 != 0 {
+                out.push(name.len() as u8);
+                out.extend_from_slice(name.as_bytes());
+            }
+            out.extend_from_slice(parser);
+            out
+        };
+        let mut body = vec![4];
+        body.extend(node(0, &[1, 3], "", &[]));
+        body.extend(node(1, &[2], "say", &[]));
+        body.extend(node(6, &[], "message", &[message]));
+        body.extend(node(1, &[], "list", &[]));
+        body.push(0);
+        let mut link = shared.lock();
+        link.phase = Phase::Play;
+        assert_eq!(refusal(&link, "/say hi", true), None, "no key, nothing is signed");
+        let certificate = Arc::new(test_certificate(1, now + 3_600_000, now + 7_200_000));
+        link.signer = Some(Signer::new(&certificate, link.me).unwrap());
+        link.commands = Some(Tree::read(&mut In::new(&body)).unwrap());
+        assert_eq!(refusal(&link, "/say hi", true), Some(ChatRefusal::Signed));
+        assert_eq!(refusal(&link, "/say hi", false), None, "typed commands are signed as before");
+        assert_eq!(refusal(&link, "/list", true), None);
+        assert_eq!(refusal(&link, "hello", true), Some(ChatRefusal::BadText), "a click never sends plain chat");
     }
 
     #[test]

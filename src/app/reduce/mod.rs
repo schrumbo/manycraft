@@ -202,6 +202,7 @@ pub fn reduce(model: &mut Model, env: &Env, event: Event) -> Vec<Effect> {
                 out.push(Effect::Send { key, message: crate::core::ipc::ToMod::ChatSend { text } });
             }
         }
+        Event::RunCommand { key, command } => screen::run_command(model, key, command, &mut out),
         Event::Say { keys, text } => said::say(model, &keys, text, &mut out),
         Event::ReleaseDue { key } => said::retry(model, &key, &mut out),
         Event::HoldExpired { key, id, ticket } => said::expire(model, &key, id, ticket, &mut out),
@@ -280,6 +281,7 @@ fn go(m: &mut Model, key: &str, to: Phase, why: Why, out: &mut Vec<Effect>) -> b
 fn redraw(m: &Model, env: &Env, reports: &[Report]) -> Redraw {
     let mut chat = false;
     let mut outcome = false;
+    let mut dialog = false;
     for report in reports {
         match report {
             Report::Mod { key, message: FromMod::Preview { .. } } if !m.hint(key).link_lost => {}
@@ -290,11 +292,12 @@ fn redraw(m: &Model, env: &Env, reports: &[Report]) -> Redraw {
                     return Redraw::All;
                 }
                 chat = true;
+                dialog |= m.session.screen_open.as_deref() == Some(key.as_str());
             }
             _ => return Redraw::All,
         }
     }
-    if outcome || (chat && env.settings.merged_chat) { Redraw::Chat } else { Redraw::Nothing }
+    if outcome || dialog || (chat && env.settings.merged_chat) { Redraw::Chat } else { Redraw::Nothing }
 }
 
 /// Whether a start of `owner` can run now: it is known and, when it has accounts, its games are built.
@@ -451,5 +454,23 @@ mod tests {
         assert_eq!(drawn(&[notice("redraw-a"), playing]), Redraw::All);
         assert_eq!(drawn(&[notice(&lost)]), Redraw::All);
         assert_eq!(drawn(&[chat(&lost, ChatKind::Player)]), Redraw::All);
+    }
+
+    #[test]
+    fn the_chat_of_the_account_in_its_dialog_redraws_even_when_no_chat_is_merged() {
+        use super::testing::{setup, settings};
+        use crate::core::account::AccountKind;
+
+        let mut s = settings();
+        s.merged_chat = false;
+        let env = Env::new(Instant::now(), 0, 7, &s, false);
+        let (mut m, key) = setup(Phase::Menu, AccountKind::Offline, &[]);
+        m.games.get_mut(&key).unwrap().connection = true;
+        let said = Report::Mod { key: key.clone(), message: FromMod::Chat { kind: ChatKind::Player, from: None, text: "hi".into(), runs: Vec::new() } };
+        assert_eq!(redraw(&m, &env, std::slice::from_ref(&said)), Redraw::Nothing);
+        m.session.screen_open = Some("other".into());
+        assert_eq!(redraw(&m, &env, std::slice::from_ref(&said)), Redraw::Nothing);
+        m.session.screen_open = Some(key);
+        assert_eq!(redraw(&m, &env, &[said]), Redraw::Chat);
     }
 }

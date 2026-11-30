@@ -3,6 +3,8 @@
 pub mod account;
 pub mod batch;
 pub mod browser;
+mod dialog_chat;
+mod dialog_shots;
 pub mod dropped;
 pub mod import;
 pub mod instance;

@@ -190,6 +190,8 @@ pub enum Event {
     ShowGrid,
     Step(HotkeyAction),
     SendChat { key: String, text: String },
+    /// The user's click on a run of chat text that sends `command` as theirs, once, from connection-only account `key` alone.
+    RunCommand { key: String, command: String },
     /// Sends `text` once to the games `keys`, each answering what became of it; those not on a server are marked.
     Say { keys: Vec<String>, text: String },
     /// The wait of line `id` at `key` ran out, unless the hold `ticket` was replaced since.

@@ -16,6 +16,7 @@ mod conn;
 mod crowd;
 mod crypto;
 mod item;
+mod lang;
 mod maps;
 mod picture;
 pub mod render;

@@ -261,7 +261,7 @@ fn missed_lines(said: &Said) -> Vec<String> {
     out
 }
 
-fn refusal_text(why: ChatRefusal) -> String {
+pub(crate) fn refusal_text(why: ChatRefusal) -> String {
     match why {
         ChatRefusal::NotInGame => tr("nicht im Spiel"),
         ChatRefusal::TooLong => tr("Zeile zu lang"),
@@ -269,6 +269,7 @@ fn refusal_text(why: ChatRefusal) -> String {
         ChatRefusal::Dropped => tr("Verbindung weg, bevor die Zeile dran war"),
         ChatRefusal::NotRunning => tr("läuft nicht"),
         ChatRefusal::Expired => tr("zu spät, nicht mehr gesendet"),
+        ChatRefusal::Signed => tr("diesen Befehl musst du selbst eintippen"),
         ChatRefusal::Failed => tr("Verbindung zum Spiel gestört"),
     }
 }

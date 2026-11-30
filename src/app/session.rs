@@ -4,6 +4,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::time::{Duration, Instant};
 
 use super::model::Phase;
+use crate::core::ipc::ChatRefusal;
 use crate::core::phone;
 
 /// The kind of attention an account needs, for the wording of a notification.
@@ -105,11 +106,21 @@ impl Outbox {
     }
 }
 
+/// A command a click on chat text sent to a connection-only account.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Clicked {
+    pub key: String,
+    pub id: u64,
+    pub refused: Option<ChatRefusal>,
+}
+
 /// The state of the running session that no view shows directly.
 #[derive(Default)]
 pub struct Session {
     /// The connection-only account whose screen is in view.
     pub screen_open: Option<String>,
+    /// The newest command a click on chat text sent: its account, its number and why it was refused, if it was.
+    pub click: Option<Clicked>,
     /// Bumped by every map a connection-only account shows, across all of them, so a picture's number never repeats.
     pub map_seq: u64,
     /// The games played alone while the manager window is put away for them; it comes back when none runs.

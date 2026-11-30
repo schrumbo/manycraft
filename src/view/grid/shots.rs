@@ -34,7 +34,12 @@ thread_local! {
 
 /// Opens the screenshots of game `key` in a sheet.
 pub fn open(store: Store, key: &str) {
-    sheet::open(store.ui, Gallery { key: key.to_owned() });
+    sheet::open(store.ui, Gallery { key: key.to_owned(), first: None });
+}
+
+/// Opens the screenshots of game `key` in a sheet, at the `moment`-th newest view from the eyes.
+pub fn open_at(store: Store, key: &str, moment: usize) {
+    sheet::open(store.ui, Gallery { key: key.to_owned(), first: Some(moment) });
 }
 
 /// The game whose screenshots the palette opens: the one selected that runs without a window.
@@ -170,6 +175,7 @@ impl List {
 #[derive(PartialEq)]
 struct Gallery {
     key: String,
+    first: Option<usize>,
 }
 
 impl Component for Gallery {
@@ -177,20 +183,26 @@ impl Component for Gallery {
         let store = use_store();
         let key = self.key.clone();
         let held = use_hook(move || store.model.peek().games.get(&key).is_some_and(|g| g.connection));
-        if held { Album { key: self.key.clone() }.into_element() } else { Files { key: self.key.clone() }.into_element() }
+        if held { Album { key: self.key.clone(), first: self.first }.into_element() } else { Files { key: self.key.clone() }.into_element() }
     }
 }
 
 #[derive(PartialEq)]
 struct Album {
     key: String,
+    first: Option<usize>,
 }
 
 impl Component for Album {
     fn render(&self) -> impl IntoElement {
         let t = use_theme();
         let store = use_store();
-        let mut current = use_state(|| None::<Source>);
+        let first = self.first;
+        let key = self.key.clone();
+        let mut current = use_state(move || {
+            let m = store.model.peek();
+            first.and_then(|at| pictures(m.moments.get(&key).map_or(&[][..], Vec::as_slice)).get(at * 2).map(|p| p.source.clone()))
+        });
         let copying = use_state(|| false);
         use_drop(|| SHOWN.with_borrow_mut(|s| *s = None));
         let m = store.model.read();
@@ -214,7 +226,7 @@ impl Component for Album {
                 .center()
                 .spacing(space::S)
                 .child(heading(&t, tr("Noch kein Screenshot")))
-                .child(rect().max_width(Size::px(frame::WELCOME)).child(secondary(&t, tr("Der erste entsteht von selbst, sobald der Account in einer Welt ist. Ein Doppelklick auf die Kachel nimmt sofort einen auf.")).text_align(TextAlign::Center)))
+                .child(rect().max_width(Size::px(frame::WELCOME)).child(secondary(&t, tr("Der erste entsteht von selbst, sobald der Account in einer Welt ist. Im Dialog des Kontos nimmt „Bild machen“ sofort einen auf.")).text_align(TextAlign::Center)))
                 .into_element()
         } else {
             let above = at % 2 == 1;

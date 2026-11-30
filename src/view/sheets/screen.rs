@@ -16,6 +16,8 @@ use crate::core::chat_text::{self, Run};
 use crate::core::headless::{MAP_SIDE, Profile, item_icon, map_rgba};
 use crate::core::i18n::{tr, trf};
 use crate::core::ipc::{Click, Menu, Slot, Titles};
+use super::dialog_chat::Talk;
+use super::dialog_shots::{Pictures, WIDE};
 use crate::view::drive::use_spot;
 use crate::view::icons::{Icon, icon};
 use crate::view::kit::button::Button;
@@ -25,7 +27,7 @@ use crate::view::kit::text::{caption, figure, line, para, spacer, strong};
 use crate::view::kit::tooltip::WithTip;
 use crate::view::kit::{Live, held, ring, use_theme};
 use crate::view::store::{Store, use_store};
-use crate::view::theme::{Theme, WAITING, font, frame, iconsize, space};
+use crate::view::theme::{Theme, WAITING, font, frame, iconsize, level, space};
 
 const CELL_W: f32 = 72.;
 const CELL_MIN: f32 = 44.;
@@ -34,10 +36,22 @@ const CELL_H: f32 = 52.;
 const NAME_LINES: usize = 2;
 const MAP_BESIDE: f32 = 2.;
 const MAP_ALONE: f32 = 3.;
-const ROOM: f32 = 200.;
+const CARD_CHROME: f32 = 140.;
+const GUTTER: f32 = space::M;
+const PICTURE_RESERVE: f32 = 112.;
+const PICTURE_MIN: f32 = 200.;
+const WIDE_MIN: f32 = 980.;
+const CHAT_W: f32 = 340.;
+const CARD_MAX: f32 = 1120.;
+const PICTURE_MAX: f32 = 720.;
+const PICTURE_NARROW: f32 = 480.;
+const BODY_MIN: f32 = 120.;
+const BODY_MAX: f32 = 780.;
+const CHAT_NARROW_H: f32 = 340.;
+const CARRY_OFFSET: f32 = 14.;
+const CHIP: f32 = 28.;
 const PLAYER_SLOTS: usize = 36;
 const HOTBAR: usize = 27;
-const RECENT_LINES: usize = 3;
 const ICON: f32 = 32.;
 const ICON_PX: u32 = 64;
 const ICONS_KEPT: usize = 600;
@@ -113,12 +127,20 @@ pub fn open(store: Store, key: &str) {
     sheet::open(store.ui, Screen { key: key.to_owned() });
 }
 
-/// The game whose Bildschirm the palette opens: the one selected, or else the first that shows something unseen, or else
-/// the first that shows anything.
+/// The game whose dialog Bildschirm zeigen opens: the connection-only account selected alone, or else the first that
+/// shows something unseen, or else the first that shows anything.
 pub fn target(store: Store) -> Option<String> {
     let m = store.model.peek();
     let selected = store.ui.selection.peek();
-    selected.iter().find(|k| selected.len() == 1 && m.games.get(*k).is_some_and(shows)).cloned().or_else(|| first_showing(&m))
+    selected.iter().find(|k| selected.len() == 1 && m.games.get(*k).is_some_and(|g| g.connection)).cloned().or_else(|| first_showing(&m))
+}
+
+/// The game whose dialog the palette opens: the one connection-only account selected.
+pub fn account_target(store: Store) -> Option<String> {
+    let m = store.model.peek();
+    let selected = store.ui.selection.peek();
+    let [key] = selected.iter().collect::<Vec<_>>()[..] else { return None };
+    m.games.get(key).filter(|g| g.connection).map(|_| key.clone())
 }
 
 fn shows(g: &Game) -> bool {
@@ -146,12 +168,11 @@ impl Component for Screen {
     fn render(&self) -> impl IntoElement {
         let t = use_theme();
         let store = use_store();
-        let draft = use_state(String::new);
         let mut inventory = use_state(|| false);
+        let mut ask = use_state(|| None::<String>);
         let picture: Picture = use_hook(Picture::default);
         use_drop(move || store.dispatch(AppEvent::LookAtScreen(None)));
         let _ = store.screen.read();
-        let _ = store.chat.read();
         let m = store.model.read();
         let (w, h) = *store.ui.window.read();
         let key = self.key.clone();
@@ -161,25 +182,28 @@ impl Component for Screen {
         let screen = m.screens.get(&key).filter(|_| live);
         let map = screen.and_then(|s| s.map.as_ref().map(|p| (s.map_seq, p)));
         let menu = screen.and_then(|s| s.menu.as_ref());
-        let room = (w - space::L * 2.).max(frame::SHEET_NARROW) - space::XL * 2.;
+        let wide = w >= WIDE_MIN;
         let columns = menu.map_or(9, |m| usize::from(m.columns.max(1)).max(9));
+        let body_h = body_height(h);
+        let room_of = |card: f32| card - space::XL * 2. - GUTTER - if wide { CHAT_W + space::XL } else { 0. };
+        let room = if wide { room_of((w - space::L * 2.).min(CARD_MAX)) } else { (w - space::L * 2.).max(frame::SHEET_NARROW) - space::XL * 2. - GUTTER };
         let cell = ((room - columns.saturating_sub(1) as f32 * space::XS) / columns as f32).clamp(CELL_MIN, CELL_W);
         let grid_w = menu.map_or(0., |_| grid_width(columns, cell));
-        let beside = menu.is_some() && map.is_some() && grid_w + MAP_SIDE as f32 * MAP_BESIDE + space::XL + space::XL * 2. + space::L * 2. <= w;
+        let beside = menu.is_some() && map.is_some() && grid_w + MAP_SIDE as f32 * MAP_BESIDE + space::XL <= room;
         let scale = if menu.is_some() { MAP_BESIDE } else { MAP_ALONE };
-        let side = MAP_SIDE as f32 * scale;
-        let content = match (menu.is_some(), map.is_some()) {
-            (true, true) if beside => grid_w + side + space::XL,
-            (true, _) => grid_w.max(if map.is_some() { side } else { 0. }),
-            (false, true) => side,
-            (false, false) => 0.,
+        let side = (MAP_SIDE as f32 * scale).min((body_h - space::XL - space::XS).max(MAP_SIDE as f32));
+        let width = if wide {
+            (w - space::L * 2.).min(CARD_MAX)
+        } else {
+            (grid_w.max(if map.is_some() { side } else { 0. }).max(PICTURE_NARROW) + space::XL * 2. + GUTTER).max(frame::SHEET).min((w - space::L * 2.).max(frame::SHEET_NARROW))
         };
-        let width = (content + space::XL * 2.).max(frame::SHEET).min((w - space::L * 2.).max(frame::SHEET_NARROW));
+        let pictures_w = picture_width(if wide { room } else { width - space::XL * 2. - GUTTER }, body_h);
 
-        let mut body = rect().width(Size::fill()).spacing(space::L);
+        let mut body = rect().width(Size::fill()).padding((0., GUTTER, 0., 0.)).spacing(space::L);
         if let Some(titles) = screen.map(|s| &s.titles).filter(|ti| ti.title.is_some() || ti.subtitle.is_some() || ti.actionbar.is_some()) {
             body = body.child(titles_block(&t, titles));
         }
+        body = body.child(Pictures { key: key.clone(), live, width: pictures_w }.into_element());
         let shown_map = map.and_then(|(seq, p)| {
             let mut held_picture = picture.borrow_mut();
             if held_picture.as_ref().is_none_or(|(at, _)| *at != seq) {
@@ -199,10 +223,6 @@ impl Component for Screen {
                 }
             }
         }
-        if menu.is_none() && map.is_none() {
-            let text = if live { tr("Gerade zeigt der Server nichts. Eine Karte in der Hand oder ein geöffnetes Menü erscheint hier von selbst.") } else { tr("Das Konto ist nicht verbunden.") };
-            body = body.child(para(&t, text, font::BODY, t.text2));
-        }
         if menu.is_some_and(|mn| mn.readable && mn.slots.len() >= usize::from(mn.top) + PLAYER_SLOTS) {
             let toggle = Button::new("screen.inventory", if *inventory.read() { tr("Inventar ausblenden") } else { tr("Inventar zeigen") }).plain().glyph(if *inventory.read() { Icon::ChevronUp } else { Icon::ChevronDown }).on_press(move |_| {
                 let open = *inventory.peek();
@@ -210,22 +230,51 @@ impl Component for Screen {
             });
             body = body.child(rect().key("toggle").horizontal().child(toggle));
         }
-        let recent: Vec<String> = m.chat.iter().rev().filter(|l| l.reached(&key)).take(RECENT_LINES).map(|l| l.from.as_ref().map_or_else(|| l.text.clone(), |f| format!("<{f}> {}", l.text))).collect();
-        if !recent.is_empty() {
-            body = body.child(rect().key("recent").width(Size::fill()).spacing(space::XXS).children(recent.into_iter().rev().map(|l| line(&t, l, font::CALLOUT, t.text2).width(Size::fill()).max_lines(1).text_overflow(TextOverflow::Ellipsis).into_element())));
-        }
-        body = body.child(chat(store, &key, draft, live, map.is_some() || menu.is_some()));
-        let scroll = ScrollView::new().width(Size::fill()).height(Size::auto()).max_height(Size::px((h - frame::SHEET_TOP - ROOM).max(ROOM))).child(body);
+        let headless = game.is_some_and(|g| g.headless);
+        drop(m);
+        let talk = Talk { key: key.clone(), live, focus: true, ask };
+        let content = if wide {
+            rect()
+                .width(Size::fill())
+                .height(Size::px(body_h))
+                .horizontal()
+                .spacing(space::XL)
+                .content(Content::flex())
+                .child(ScrollView::new().width(Size::flex(1.)).height(Size::fill()).child(body))
+                .child(rect().width(Size::px(CHAT_W)).height(Size::fill()).child(talk))
+                .into_element()
+        } else {
+            let chat_h = CHAT_NARROW_H.min(body_h);
+            let stacked = body.child(rect().key("talk").width(Size::fill()).height(Size::px(chat_h)).child(talk));
+            ScrollView::new().width(Size::fill()).height(Size::auto()).max_height(Size::px(body_h)).child(stacked).into_element()
+        };
         let ui = store.ui;
         let done = Primary { label: tr("Fertig"), disabled: None, danger: false, busy: false, run: EventHandler::new(move |_| sheet::close(ui)) };
-        let heading = if name.is_empty() { tr("Bildschirm") } else { trf("Bildschirm von %@", &[&name]) };
-        let mut card = Card::new("screen", heading).body(scroll).secondary(done).secondary_id("screen.done").width(width);
-        if game.is_some_and(|g| g.headless) {
+        let heading = if name.is_empty() { tr("Konto") } else { name };
+        let mut card = Card::new("screen", heading).body(content).secondary(done).secondary_id("screen.done").width(width).on_escape(move |()| {
+            if ask.peek().is_some() {
+                ask.set(None);
+            } else {
+                sheet::close(ui);
+            }
+        });
+        if headless {
             let shots = key.clone();
             card = card.leading(Button::new("screen.shots", tr("Screenshots")).plain().glyph(Icon::Image).on_press(move |_| crate::view::grid::shots::open(store, &shots)));
         }
         card
     }
+}
+
+/// The height the body gets in a window `h` high: what is left under the sheet's top once the card's own title, padding and buttons are paid for.
+fn body_height(h: f32) -> f32 {
+    (h - frame::SHEET_TOP - space::L - CARD_CHROME).clamp(BODY_MIN, BODY_MAX)
+}
+
+/// The width of the big picture in a column `room` wide: as wide as the column allows, but narrow enough that the picture,
+/// its button and the strip under it fit a body `body` high.
+fn picture_width(room: f32, body: f32) -> f32 {
+    room.min(PICTURE_MAX).min(((body - PICTURE_RESERVE) * WIDE).max(PICTURE_MIN)).max(0.)
 }
 
 fn grid_width(columns: usize, cell: f32) -> f32 {
@@ -265,7 +314,7 @@ fn menu_block(t: &Theme, store: Store, key: &str, menu: &Menu, live: bool, inven
     let title = if menu.title.text.is_empty() { tr("Menü") } else { menu.title.text.clone() };
     let mut head = rect().width(Size::fill()).horizontal().cross_align(Alignment::Center).spacing(space::S).child(strong(t, title, font::BODY, t.text1).max_lines(1).text_overflow(TextOverflow::Ellipsis));
     if let Some(c) = carried {
-        head = head.child(line(t, trf("Hält: %@", &[&slot_label(c)]), font::CALLOUT, t.attention_text).max_lines(1).text_overflow(TextOverflow::Ellipsis));
+        head = head.child(ItemChip { slot: c.clone(), size: CHIP }.into_element());
     }
     head = head.child(spacer()).content(Content::flex()).child(close);
     let mut column = rect().key("menu").spacing(space::S).width(Size::px(grid_width(usize::from(menu.columns.max(1)).max(9), cell))).child(head);
@@ -281,7 +330,87 @@ fn menu_block(t: &Theme, store: Store, key: &str, menu: &Menu, live: bool, inven
             .child(cells(key, menu, top..top + HOTBAR, 9, live, cell))
             .child(cells(key, menu, top + HOTBAR..top + PLAYER_SLOTS, 9, live, cell));
     }
-    column.into_element()
+    Follow { carried: menu.carried.clone(), child: column.into_element() }.into_element()
+}
+
+/// The icon of an item, drawn off the UI thread and kept; none while it is not ready or the game's art cannot be read.
+fn use_icon(icon_key: Option<IconKey>) -> Option<ImageHandle> {
+    let art = use_state(|| icon_key.as_ref().and_then(|k| cached_icon(k).map(|p| (k.clone(), p))));
+    use_side_effect_with_deps(&icon_key, move |key| {
+        let Some(key) = key.clone() else { return };
+        if let Some(picture) = cached_icon(&key) {
+            art.settle(Some((key, picture)));
+            return;
+        }
+        spawn(async move {
+            if let Some(picture) = paint(key.clone()).await {
+                remember_icon(key.clone(), picture.clone());
+                art.settle(Some((key, picture)));
+            }
+        });
+    });
+    let shown = art.read().as_ref().filter(|(k, _)| Some(k) == icon_key.as_ref()).and_then(|(_, p)| p.clone());
+    shown
+}
+
+/// A stack as its item icon with its count, its name and lore in a tooltip; its name stands in until the icon is drawn.
+#[derive(PartialEq)]
+struct ItemChip {
+    slot: Slot,
+    size: f32,
+}
+
+impl Component for ItemChip {
+    fn render(&self) -> impl IntoElement {
+        let t = use_theme();
+        let slot = &self.slot;
+        let label = slot_label(slot);
+        let shown = use_icon(Some((slot.item.clone(), slot.dye, slot.glint, slot.head.clone())));
+        let mut chip = rect().a11y_role(AccessibilityRole::Image).a11y_alt(trf("Hält: %@", &[&label])).padding(space::XXS).corner_radius(t.shape.small).background(t.control).center();
+        chip = match shown {
+            Some(picture) => chip.width(Size::px(self.size + space::XXS * 2.)).height(Size::px(self.size + space::XXS * 2.)).child(image(picture).width(Size::px(self.size)).height(Size::px(self.size)).aspect_ratio(AspectRatio::None)),
+            None => chip.child(line(&t, label.clone(), font::CAPTION, t.text1).max_lines(1).text_overflow(TextOverflow::Ellipsis)),
+        };
+        if slot.count > 1 {
+            chip = chip.child(
+                rect()
+                    .position(Position::new_absolute().right(0.).bottom(0.))
+                    .padding((0., space::XXS + 1.))
+                    .corner_radius(t.shape.small / 2.)
+                    .background(t.surface)
+                    .layer(Layer::Relative(2))
+                    .child(figure(&t, slot.count.to_string(), font::CAPTION2, t.text1).font_weight(FontWeight::SEMI_BOLD)),
+            );
+        }
+        WithTip::new(Some(label), chip).styled(tip_lines(slot)).into_element()
+    }
+}
+
+/// Shows the stack held on the cursor beside the pointer while it is over `child`, the grid of slots.
+#[derive(PartialEq)]
+struct Follow {
+    carried: Option<Slot>,
+    child: Element,
+}
+
+impl Component for Follow {
+    fn render(&self) -> impl IntoElement {
+        let mut at = use_state(|| None::<(f32, f32)>);
+        let tracking = self.carried.is_some();
+        let mut root = rect()
+            .on_pointer_move(move |e: Event<PointerEventData>| {
+                if tracking {
+                    let p = e.element_location();
+                    at.set_if_modified(Some((p.x as f32, p.y as f32)));
+                }
+            })
+            .on_pointer_leave(move |_| at.set_if_modified(None))
+            .child(self.child.clone());
+        if let (Some(slot), Some((x, y))) = (&self.carried, if tracking { *at.read() } else { None }) {
+            root = root.child(rect().position(Position::new_absolute().left(x + CARRY_OFFSET).top(y + CARRY_OFFSET)).layer(Layer::Relative(level::FLOAT)).interactive(false).child(ItemChip { slot: slot.clone(), size: ICON }.into_element()));
+        }
+        root
+    }
 }
 
 fn cells(key: &str, menu: &Menu, range: std::ops::Range<usize>, columns: usize, live: bool, width: f32) -> Element {
@@ -320,20 +449,7 @@ impl Component for Cell {
         let mut pressed = use_state(|| false);
         let label = self.slot.as_ref().map_or_else(|| tr("Leerer Platz"), slot_label);
         let icon_key: Option<IconKey> = self.slot.as_ref().map(|s| (s.item.clone(), s.dye, s.glint, s.head.clone()));
-        let art = use_state(|| icon_key.as_ref().and_then(|k| cached_icon(k).map(|p| (k.clone(), p))));
-        use_side_effect_with_deps(&icon_key, move |key| {
-            let Some(key) = key.clone() else { return };
-            if let Some(picture) = cached_icon(&key) {
-                art.settle(Some((key, picture)));
-                return;
-            }
-            spawn(async move {
-                if let Some(picture) = paint(key.clone()).await {
-                    remember_icon(key.clone(), picture.clone());
-                    art.settle(Some((key, picture)));
-                }
-            });
-        });
+        let shown = use_icon(icon_key.clone());
         let spot = use_spot(&format!("screen.slot.{}", self.index), "slot", &label, self.live);
         let live = self.live;
         let (key, menu) = (self.key.clone(), self.menu);
@@ -399,8 +515,7 @@ impl Component for Cell {
             cell = cell.border(border);
         }
         let mut inner = rect().width(Size::fill()).height(Size::fill()).padding(space::XS).spacing(space::XXS).corner_radius(t.shape.small).background(wash);
-        let shown = art.read().as_ref().filter(|(k, _)| Some(k) == icon_key.as_ref()).map(|(_, p)| p.clone());
-        if let (Some(slot), Some(Some(picture))) = (&self.slot, &shown) {
+        if let (Some(slot), Some(picture)) = (&self.slot, &shown) {
             let face = image(picture.clone()).width(Size::px(ICON)).height(Size::px(ICON)).aspect_ratio(AspectRatio::None);
             inner = inner.center().child(face);
             if slot.count > 1 {
@@ -455,32 +570,12 @@ fn keyed(modifiers: Modifiers) -> Click {
     }
 }
 
-fn send(store: Store, key: &str, mut draft: State<String>) {
-    let text = draft.peek().trim().to_owned();
-    if text.is_empty() {
-        return;
-    }
-    store.dispatch(AppEvent::SendChat { key: key.to_owned(), text });
-    draft.set(String::new());
-}
-
-fn chat(store: Store, key: &str, draft: State<String>, live: bool, focus: bool) -> Element {
-    let offline = (!live).then(|| tr("Das Konto ist nicht verbunden."));
-    let (typed, pressed) = (key.to_owned(), key.to_owned());
-    let empty = draft.read().trim().is_empty();
-    let mut field = Field::new("screen.chat", draft).placeholder(tr("Nachricht oder /Befehl")).disabled(offline.clone()).on_submit(move |_: String| send(store, &typed, draft));
-    if focus && live {
-        field = field.auto_focus();
-    }
-    let button = Button::icon("screen.send", Icon::Send, tr("Senden")).disabled(offline.or_else(|| empty.then(|| tr("Schreib zuerst etwas.")))).on_press(move |_| send(store, &pressed, draft));
-    rect().key("chat").width(Size::fill()).horizontal().cross_align(Alignment::Center).spacing(space::S).child(rect().width(Size::flex(1.)).child(field)).child(button).content(Content::flex()).into_element()
-}
-
 #[cfg(test)]
 mod tests {
     use freya::prelude::Modifiers;
 
-    use super::{COUNT_INK, keyed, tip_lines};
+    use super::{BODY_MAX, BODY_MIN, CARD_CHROME, COUNT_INK, PICTURE_MIN, body_height, keyed, picture_width, tip_lines};
+    use crate::view::theme::{frame, space};
     use crate::core::chat_text::Run;
     use crate::core::ipc::{Click, Slot, Words};
 
@@ -517,5 +612,24 @@ mod tests {
         assert_eq!(keyed(Modifiers::CONTROL), Click::Right);
         assert_eq!(keyed(Modifiers::META), Click::Right);
         assert_eq!(keyed(Modifiers::SHIFT | Modifiers::CONTROL), Click::Shift);
+    }
+
+    #[test]
+    fn the_card_fits_under_the_titlebar_in_every_window_from_640_by_420() {
+        for h in [420., 480., 700., 900., 1300.] {
+            let card = body_height(h) + CARD_CHROME;
+            assert!(frame::SHEET_TOP + card + space::L <= h || body_height(h) == BODY_MIN, "{h}");
+            assert!(body_height(h) <= BODY_MAX);
+        }
+        assert_eq!(body_height(420.), 420. - frame::SHEET_TOP - space::L - CARD_CHROME);
+    }
+
+    #[test]
+    fn the_big_picture_shrinks_with_the_window_and_stays_inside_its_column() {
+        let (small, medium, large) = (picture_width(512., body_height(420.)), picture_width(544., body_height(700.)), picture_width(720., body_height(900.)));
+        assert!(small < medium && medium <= 544. && large <= 720.);
+        assert!(small >= PICTURE_MIN && small < 512.);
+        assert_eq!(picture_width(150., 700.), 150.);
+        assert_eq!(picture_width(-5., 700.), 0.);
     }
 }

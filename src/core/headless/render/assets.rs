@@ -21,7 +21,8 @@ use super::model::Source;
 const IDLE: Duration = Duration::from_secs(60);
 const SWEEP: Duration = Duration::from_secs(10);
 const RETRY: Duration = Duration::from_secs(10);
-const VERSION: &str = "26.3";
+/// The game version whose art and texts the manager reads.
+pub const VERSION: &str = "26.3";
 
 /// A square texture with its mip levels, RGBA, rows top down.
 pub struct Texture {
