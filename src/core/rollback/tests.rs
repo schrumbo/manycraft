@@ -149,8 +149,8 @@ fn going_back_to_0_9_leaves_nothing_it_would_move_and_coming_back_restores_every
     let before = files(&h.root);
     let batches = loaded(&h.root);
     park(&h.root, OLD).unwrap();
-    assert_eq!(old_would_migrate(&h.root), [h.legacy.clone()], "only the batch from before 0.9 is left for 0.9.4 to move");
-    assert_eq!(old_lists(&h.root), [h.game.id.clone()]);
+    assert_eq!(old_would_migrate(&h.root), std::slice::from_ref(&h.legacy), "only the batch from before 0.9 is left for 0.9.4 to move");
+    assert_eq!(old_lists(&h.root), std::slice::from_ref(&h.game.id));
     assert!(h.root.join(BATCHES).join(PARKED).join(&h.headless.id).join("shots").join("a.png").is_file());
     assert!(restore(&h.root).is_empty());
     assert_eq!(loaded(&h.root), batches);
@@ -253,7 +253,7 @@ fn every_step_repeats_harmlessly_so_a_crash_between_two_loses_nothing() {
     assert_eq!(twice, once, "restoring a stash that was already put back changes nothing");
     let mut all = batches;
     all.push(second);
-    all.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    all.sort_by_key(|b| b.name.to_lowercase());
     assert_eq!(loaded(&h.root), all);
 }
 
