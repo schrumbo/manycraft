@@ -17,7 +17,7 @@ use crate::core::headless::{MAP_SIDE, Profile, item_icon, map_rgba};
 use crate::core::i18n::{tr, trf};
 use crate::core::ipc::{Click, Menu, Slot, Titles};
 use super::dialog_chat::Talk;
-use super::dialog_shots::Pictures;
+use super::dialog_shots::{Pictures, WIDE};
 use crate::view::drive::use_spot;
 use crate::view::icons::{Icon, icon};
 use crate::view::kit::button::Button;
@@ -36,13 +36,16 @@ const CELL_H: f32 = 52.;
 const NAME_LINES: usize = 2;
 const MAP_BESIDE: f32 = 2.;
 const MAP_ALONE: f32 = 3.;
-const ROOM: f32 = 200.;
+const CARD_CHROME: f32 = 140.;
+const GUTTER: f32 = space::M;
+const PICTURE_RESERVE: f32 = 112.;
+const PICTURE_MIN: f32 = 200.;
 const WIDE_MIN: f32 = 980.;
 const CHAT_W: f32 = 340.;
 const CARD_MAX: f32 = 1120.;
 const PICTURE_MAX: f32 = 720.;
 const PICTURE_NARROW: f32 = 480.;
-const BODY_MIN: f32 = 380.;
+const BODY_MIN: f32 = 120.;
 const BODY_MAX: f32 = 780.;
 const CHAT_NARROW_H: f32 = 340.;
 const CARRY_OFFSET: f32 = 14.;
@@ -124,12 +127,12 @@ pub fn open(store: Store, key: &str) {
     sheet::open(store.ui, Screen { key: key.to_owned() });
 }
 
-/// The game whose Bildschirm the palette opens: the one selected, or else the first that shows something unseen, or else
-/// the first that shows anything.
+/// The game whose dialog Bildschirm zeigen opens: the connection-only account selected alone, or else the first that
+/// shows something unseen, or else the first that shows anything.
 pub fn target(store: Store) -> Option<String> {
     let m = store.model.peek();
     let selected = store.ui.selection.peek();
-    selected.iter().find(|k| selected.len() == 1 && m.games.get(*k).is_some_and(shows)).cloned().or_else(|| first_showing(&m))
+    selected.iter().find(|k| selected.len() == 1 && m.games.get(*k).is_some_and(|g| g.connection)).cloned().or_else(|| first_showing(&m))
 }
 
 /// The game whose dialog the palette opens: the one connection-only account selected.
@@ -166,6 +169,7 @@ impl Component for Screen {
         let t = use_theme();
         let store = use_store();
         let mut inventory = use_state(|| false);
+        let mut ask = use_state(|| None::<String>);
         let picture: Picture = use_hook(Picture::default);
         use_drop(move || store.dispatch(AppEvent::LookAtScreen(None)));
         let _ = store.screen.read();
@@ -180,21 +184,22 @@ impl Component for Screen {
         let menu = screen.and_then(|s| s.menu.as_ref());
         let wide = w >= WIDE_MIN;
         let columns = menu.map_or(9, |m| usize::from(m.columns.max(1)).max(9));
-        let room_of = |card: f32| card - space::XL * 2. - if wide { CHAT_W + space::XL } else { 0. };
-        let room = if wide { room_of((w - space::L * 2.).min(CARD_MAX)) } else { (w - space::L * 2.).max(frame::SHEET_NARROW) - space::XL * 2. };
+        let body_h = body_height(h);
+        let room_of = |card: f32| card - space::XL * 2. - GUTTER - if wide { CHAT_W + space::XL } else { 0. };
+        let room = if wide { room_of((w - space::L * 2.).min(CARD_MAX)) } else { (w - space::L * 2.).max(frame::SHEET_NARROW) - space::XL * 2. - GUTTER };
         let cell = ((room - columns.saturating_sub(1) as f32 * space::XS) / columns as f32).clamp(CELL_MIN, CELL_W);
         let grid_w = menu.map_or(0., |_| grid_width(columns, cell));
         let beside = menu.is_some() && map.is_some() && grid_w + MAP_SIDE as f32 * MAP_BESIDE + space::XL <= room;
         let scale = if menu.is_some() { MAP_BESIDE } else { MAP_ALONE };
-        let side = MAP_SIDE as f32 * scale;
+        let side = (MAP_SIDE as f32 * scale).min((body_h - space::XL - space::XS).max(MAP_SIDE as f32));
         let width = if wide {
             (w - space::L * 2.).min(CARD_MAX)
         } else {
-            (grid_w.max(if map.is_some() { side } else { 0. }).max(PICTURE_NARROW) + space::XL * 2.).max(frame::SHEET).min((w - space::L * 2.).max(frame::SHEET_NARROW))
+            (grid_w.max(if map.is_some() { side } else { 0. }).max(PICTURE_NARROW) + space::XL * 2. + GUTTER).max(frame::SHEET).min((w - space::L * 2.).max(frame::SHEET_NARROW))
         };
-        let pictures_w = if wide { room.min(PICTURE_MAX) } else { width - space::XL * 2. };
+        let pictures_w = picture_width(if wide { room } else { width - space::XL * 2. - GUTTER }, body_h);
 
-        let mut body = rect().width(Size::fill()).spacing(space::L);
+        let mut body = rect().width(Size::fill()).padding((0., GUTTER, 0., 0.)).spacing(space::L);
         if let Some(titles) = screen.map(|s| &s.titles).filter(|ti| ti.title.is_some() || ti.subtitle.is_some() || ti.actionbar.is_some()) {
             body = body.child(titles_block(&t, titles));
         }
@@ -227,8 +232,7 @@ impl Component for Screen {
         }
         let headless = game.is_some_and(|g| g.headless);
         drop(m);
-        let body_h = (h - frame::SHEET_TOP - ROOM).clamp(BODY_MIN, BODY_MAX);
-        let talk = Talk { key: key.clone(), live, focus: true };
+        let talk = Talk { key: key.clone(), live, focus: true, ask };
         let content = if wide {
             rect()
                 .width(Size::fill())
@@ -247,13 +251,30 @@ impl Component for Screen {
         let ui = store.ui;
         let done = Primary { label: tr("Fertig"), disabled: None, danger: false, busy: false, run: EventHandler::new(move |_| sheet::close(ui)) };
         let heading = if name.is_empty() { tr("Konto") } else { name };
-        let mut card = Card::new("screen", heading).body(content).secondary(done).secondary_id("screen.done").width(width);
+        let mut card = Card::new("screen", heading).body(content).secondary(done).secondary_id("screen.done").width(width).on_escape(move |()| {
+            if ask.peek().is_some() {
+                ask.set(None);
+            } else {
+                sheet::close(ui);
+            }
+        });
         if headless {
             let shots = key.clone();
             card = card.leading(Button::new("screen.shots", tr("Screenshots")).plain().glyph(Icon::Image).on_press(move |_| crate::view::grid::shots::open(store, &shots)));
         }
         card
     }
+}
+
+/// The height the body gets in a window `h` high: what is left under the sheet's top once the card's own title, padding and buttons are paid for.
+fn body_height(h: f32) -> f32 {
+    (h - frame::SHEET_TOP - space::L - CARD_CHROME).clamp(BODY_MIN, BODY_MAX)
+}
+
+/// The width of the big picture in a column `room` wide: as wide as the column allows, but narrow enough that the picture,
+/// its button and the strip under it fit a body `body` high.
+fn picture_width(room: f32, body: f32) -> f32 {
+    room.min(PICTURE_MAX).min(((body - PICTURE_RESERVE) * WIDE).max(PICTURE_MIN)).max(0.)
 }
 
 fn grid_width(columns: usize, cell: f32) -> f32 {
@@ -553,7 +574,8 @@ fn keyed(modifiers: Modifiers) -> Click {
 mod tests {
     use freya::prelude::Modifiers;
 
-    use super::{COUNT_INK, keyed, tip_lines};
+    use super::{BODY_MAX, BODY_MIN, CARD_CHROME, COUNT_INK, PICTURE_MIN, body_height, keyed, picture_width, tip_lines};
+    use crate::view::theme::{frame, space};
     use crate::core::chat_text::Run;
     use crate::core::ipc::{Click, Slot, Words};
 
@@ -590,5 +612,24 @@ mod tests {
         assert_eq!(keyed(Modifiers::CONTROL), Click::Right);
         assert_eq!(keyed(Modifiers::META), Click::Right);
         assert_eq!(keyed(Modifiers::SHIFT | Modifiers::CONTROL), Click::Shift);
+    }
+
+    #[test]
+    fn the_card_fits_under_the_titlebar_in_every_window_from_640_by_420() {
+        for h in [420., 480., 700., 900., 1300.] {
+            let card = body_height(h) + CARD_CHROME;
+            assert!(frame::SHEET_TOP + card + space::L <= h || body_height(h) == BODY_MIN, "{h}");
+            assert!(body_height(h) <= BODY_MAX);
+        }
+        assert_eq!(body_height(420.), 420. - frame::SHEET_TOP - space::L - CARD_CHROME);
+    }
+
+    #[test]
+    fn the_big_picture_shrinks_with_the_window_and_stays_inside_its_column() {
+        let (small, medium, large) = (picture_width(512., body_height(420.)), picture_width(544., body_height(700.)), picture_width(720., body_height(900.)));
+        assert!(small < medium && medium <= 544. && large <= 720.);
+        assert!(small >= PICTURE_MIN && small < 512.);
+        assert_eq!(picture_width(150., 700.), 150.);
+        assert_eq!(picture_width(-5., 700.), 0.);
     }
 }

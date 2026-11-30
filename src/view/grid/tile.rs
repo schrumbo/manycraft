@@ -484,11 +484,11 @@ pub(super) fn double_press(store: Store, key: &str) {
     }
 }
 
-/// What a key press on a focused tile or row does: Enter runs its main action, Space opens its history, Shift+Space stops
-/// what is selected.
+/// What a key press on a focused tile or row does: Enter does what a double press does, Space opens its history,
+/// Shift+Space stops what is selected.
 pub(super) fn keyed(store: Store, key: &str, e: &KeyboardEventData) {
     if e.key == Key::Named(NamedKey::Enter) {
-        primary(store, key);
+        double_press(store, key);
     } else if e.modifiers.contains(Modifiers::SHIFT) {
         if Command::StopSelected.available(store) {
             Command::StopSelected.run(store);

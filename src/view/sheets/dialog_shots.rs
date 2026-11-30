@@ -17,7 +17,7 @@ use crate::view::store::use_store;
 use crate::view::theme::{font, iconsize, space};
 
 const STRIP_W: f32 = 112.;
-const WIDE: f32 = 16. / 9.;
+pub(super) const WIDE: f32 = 16. / 9.;
 const TALLEST: f32 = 0.75;
 
 /// The pictures column of connection-only account `key`, `width` wide.

@@ -49,6 +49,11 @@ pub fn lang() -> Lang {
     *LANG.read().unwrap_or_else(|e| e.into_inner())
 }
 
+/// Whether the UI speaks German.
+pub fn german() -> bool {
+    lang() == Lang::De
+}
+
 /// Translates a German source string; unknown keys and German stay as written.
 pub fn tr(key: &str) -> String {
     trf(key, &[])

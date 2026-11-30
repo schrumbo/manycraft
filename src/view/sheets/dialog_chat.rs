@@ -1,8 +1,10 @@
 //! The chat of one connection-only account in its dialog: its own lines only, clickable where the server made them so, and a
 //! field that sends to this account alone.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 use freya::prelude::*;
 use freya::engine::prelude::{RectHeightStyle, RectWidthStyle};
@@ -17,10 +19,10 @@ use crate::view::kit::button::Button;
 use crate::view::kit::field::Field;
 use crate::view::kit::text::{caption, line};
 use crate::view::kit::tooltip::Tip;
-use crate::view::kit::{Bounds, open_external, toast, use_theme};
+use crate::view::kit::{Bounds, open_external, ring, toast, use_arrows, use_theme};
 use crate::view::native;
 use crate::view::store::{Store, use_store};
-use crate::view::theme::{Theme, color, font, frame, level, space};
+use crate::view::theme::{Theme, color, font, frame, space};
 use crate::core::themes::Rgba;
 
 const KEPT: usize = 80;
@@ -32,6 +34,63 @@ pub(super) fn time_of(at: i64) -> String {
 const TIME_W: f32 = 40.;
 const SHOWN_CHARS: usize = 600;
 const HOST_MAX: usize = 48;
+const REPEAT: Duration = Duration::from_secs(1);
+const DRAFTS_KEPT: usize = 200;
+const LINE_STEP: i32 = 40;
+
+thread_local! {
+    static DRAFTS: RefCell<HashMap<String, String>> = RefCell::new(HashMap::new());
+}
+
+fn kept_draft(key: &str) -> String {
+    DRAFTS.with(|d| d.borrow().get(key).cloned().unwrap_or_default())
+}
+
+fn keep_draft(key: &str, text: &str) {
+    DRAFTS.with(|d| {
+        let mut d = d.borrow_mut();
+        if text.is_empty() {
+            d.remove(key);
+            return;
+        }
+        if d.len() >= DRAFTS_KEPT && !d.contains_key(key) {
+            d.clear();
+        }
+        d.insert(key.to_owned(), text.to_owned());
+    });
+}
+
+/// Whether a press on run `run` of line `id` at `now` repeats the one `last` recorded less than a second ago; records the press when it does not.
+fn repeated(last: &mut Option<(u64, usize, Instant)>, id: u64, run: usize, now: Instant) -> bool {
+    if last.is_some_and(|(i, r, at)| i == id && r == run && now.saturating_duration_since(at) < REPEAT) {
+        return true;
+    }
+    *last = Some((id, run, now));
+    false
+}
+
+/// The stop after (or before) `current` among `count` stops, wrapping around; the first (or last) when nothing is current.
+fn step(count: usize, current: Option<usize>, forward: bool) -> Option<usize> {
+    match (count, current, forward) {
+        (0, ..) => None,
+        (_, None, true) => Some(0),
+        (n, None, false) => Some(n - 1),
+        (n, Some(i), true) => Some((i + 1) % n),
+        (n, Some(i), false) => Some((i + n - 1) % n),
+    }
+}
+
+/// The scroll position (negative, as the controller keeps it) that brings the rows `top..bottom` into a view `view` high
+/// from where it is `shown`, or `None` when they are in sight.
+fn reveal(shown: f32, view: f32, top: f32, bottom: f32) -> Option<i32> {
+    if top < shown {
+        Some(-(top as i32))
+    } else if view > 0. && bottom > shown + view {
+        Some(-((bottom - view).ceil() as i32))
+    } else {
+        None
+    }
+}
 
 /// The chat column of connection-only account `key`.
 #[derive(PartialEq)]
@@ -39,15 +98,23 @@ pub struct Talk {
     pub key: String,
     pub live: bool,
     pub focus: bool,
+    pub ask: State<Option<String>>,
 }
 
 impl Component for Talk {
     fn render(&self) -> impl IntoElement {
         let t = use_theme();
         let store = use_store();
-        let draft = use_state(String::new);
-        let mut ask = use_state(|| None::<String>);
+        let draft = use_state(|| kept_draft(&self.key));
+        let mut ask = self.ask;
         let a11y = use_a11y();
+        let list_a11y = use_a11y();
+        let list_focus = use_focus(list_a11y);
+        use_arrows(list_a11y);
+        let mut cursor = use_state(|| None::<(u64, usize)>);
+        let mut view_h = use_state(|| 0f32);
+        let heights = use_hook(|| Rc::new(RefCell::new(HashMap::<u64, f32>::new())));
+        let last = use_hook(|| Rc::new(Cell::new(None::<(u64, usize, Instant)>)));
         let mut scroll = use_scroll_controller(|| ScrollConfig { default_vertical_position: ScrollPosition::End, ..Default::default() });
         let _ = store.chat.read();
         let m = store.model.read();
@@ -67,8 +134,16 @@ impl Component for Talk {
         let act = EventHandler::new({
             let key = key.clone();
             let mut draft = draft;
-            move |action: Action| match action {
-                Action::RunCommand(command) => store.dispatch(AppEvent::RunCommand { key: key.clone(), command }),
+            let last = last.clone();
+            move |(id, run, action): (u64, usize, Action)| match action {
+                Action::RunCommand(command) => {
+                    let mut seen = last.get();
+                    let again = repeated(&mut seen, id, run, Instant::now());
+                    last.set(seen);
+                    if !again {
+                        store.dispatch(AppEvent::RunCommand { key: key.clone(), command });
+                    }
+                }
                 Action::SuggestCommand(text) => {
                     draft.set(text);
                     a11y.request_focus();
@@ -80,15 +155,72 @@ impl Component for Talk {
                 }
             }
         });
+        let shown: Vec<(u64, i64, Vec<Run>, String)> = lines.into_iter().skip(skip).collect();
+        let mut stops: Vec<(u64, usize, Action)> = Vec::new();
+        for (id, _, runs, _) in &shown {
+            for (i, _) in pieces(runs).1 {
+                if let Some(action) = runs.get(i).and_then(|r| r.act.clone()) {
+                    stops.push((id.to_owned(), i, action));
+                }
+            }
+        }
+        let at_stop = cursor.read().and_then(|c| stops.iter().position(|(id, i, _)| (*id, *i) == c));
+        let keyboard = list_focus() == Focus::Keyboard;
+        let order: Vec<u64> = shown.iter().map(|l| l.0).collect();
         let mut list = rect().width(Size::fill()).padding((space::XS, 0.));
-        for (id, at, runs, text) in lines.into_iter().skip(skip) {
-            list = list.child(rect().key(id).width(Size::fill()).child(Row { id, at, runs, text, act: act.clone() }));
+        for (id, at, runs, text) in shown {
+            let lit = (keyboard && at_stop.is_some_and(|s| stops[s].0 == id)).then(|| at_stop.map(|s| stops[s].1)).flatten();
+            let sized = heights.clone();
+            list = list.child(rect().key(id).width(Size::fill()).on_sized(move |e: Event<SizedEventData>| {
+                sized.borrow_mut().insert(id, e.area.height());
+            }).child(Row { id, at, runs, text, act: act.clone(), lit }));
         }
         if skip == 0 && newest.is_none() {
             list = list.child(rect().width(Size::fill()).padding(space::M).child(line(&t, tr("Noch nichts gehört. Was der Server diesem Konto schreibt, steht hier."), font::CALLOUT, t.text2).width(Size::fill())));
         }
-        let scrolled = ScrollView::new_controlled(scroll).width(Size::fill()).height(Size::flex(1.)).child(list);
-        let mut column = rect().width(Size::fill()).height(Size::fill()).spacing(space::S).content(Content::flex()).child(scrolled);
+        let scrolled = ScrollView::new_controlled(scroll)
+            .scroll_with_arrows(false)
+            .width(Size::fill())
+            .height(Size::flex(1.))
+            .on_sized(move |e: Event<SizedEventData>| view_h.set_if_modified(e.area.height()))
+            .child(list);
+        let stops = Rc::new(stops);
+        let keyed = {
+            let (stops, heights, act) = (Rc::clone(&stops), Rc::clone(&heights), act.clone());
+            move |e: Event<KeyboardEventData>| {
+                let mut scroll = scroll;
+                let current = cursor.peek().and_then(|c| stops.iter().position(|(id, i, _)| (*id, *i) == c));
+                match &e.key {
+                    Key::Named(named @ (NamedKey::ArrowRight | NamedKey::ArrowLeft)) => {
+                        if let Some(next) = step(stops.len(), current, *named == NamedKey::ArrowRight) {
+                            let (id, run, _) = &stops[next];
+                            cursor.set(Some((*id, *run)));
+                            let sizes = heights.borrow();
+                            let before: f32 = space::XS + order.iter().take_while(|o| *o != id).map(|o| sizes.get(o).copied().unwrap_or(0.)).sum::<f32>();
+                            let own = sizes.get(id).copied().unwrap_or(0.);
+                            if let Some(to) = reveal(-scroll.peek_position().y, *view_h.peek(), before, before + own) {
+                                scroll.scroll_to_y(to);
+                            }
+                        }
+                    }
+                    Key::Named(named @ (NamedKey::ArrowUp | NamedKey::ArrowDown)) => {
+                        let y = scroll.peek_position().y as i32;
+                        scroll.scroll_to_y(if *named == NamedKey::ArrowUp { y + LINE_STEP } else { y - LINE_STEP });
+                    }
+                    Key::Named(NamedKey::Enter) => {
+                        let Some((id, run, action)) = current.map(|s| &stops[s]) else { return };
+                        act.call((*id, *run, action.clone()));
+                    }
+                    _ => return,
+                }
+                e.stop_propagation();
+            }
+        };
+        let mut region = rect().a11y_id(list_a11y).a11y_focusable(true).a11y_role(AccessibilityRole::List).a11y_alt(tr("Chat")).width(Size::fill()).height(Size::flex(1.)).corner_radius(t.shape.small).on_key_down(keyed).child(scrolled);
+        if let Some(border) = ring(&t, list_focus()) {
+            region = region.border(border);
+        }
+        let mut column = rect().width(Size::fill()).height(Size::fill()).spacing(space::S).content(Content::flex()).child(region);
         if let Some(url) = ask.read().clone() {
             let open = url.clone();
             let row = rect()
@@ -112,6 +244,7 @@ impl Component for Talk {
         if let Some(why) = refused {
             column = column.child(rect().key("refused").width(Size::fill()).padding((space::XS, space::S)).child(line(&t, trf("Nicht gesendet: %@", &[&refusal_text(why)]), font::CALLOUT, t.text2).width(Size::fill())));
         }
+        keep_draft(&self.key, &draft.read());
         column.child(composer(store, &key, draft, self.live, self.focus, a11y)).into_element()
     }
 }
@@ -162,7 +295,8 @@ struct Row {
     at: i64,
     runs: Vec<Run>,
     text: String,
-    act: EventHandler<Action>,
+    act: EventHandler<(u64, usize, Action)>,
+    lit: Option<usize>,
 }
 
 /// The text each run shows, with the index of its run, and the utf-16 range of each run that does something in the
@@ -219,7 +353,6 @@ impl Component for Row {
         let t = use_theme();
         let ui = use_store().ui;
         let holder = use_hook(ParagraphHolder::default);
-        let mut origin = use_state(Bounds::default);
         let mut over = use_state(|| None::<usize>);
         let mut pressed = use_state(|| None::<usize>);
         let shown = use_hook(|| Rc::new(Cell::new(false)));
@@ -234,6 +367,9 @@ impl Component for Row {
         let (pieces, ranges) = pieces(&self.runs);
         let mut body = paragraph().width(Size::fill()).font_size(font::CALLOUT).color(t.text1).line_height(frame::PARA_LINE).holder(holder.clone());
         body = body.spans_iter(spans(&t, &self.runs, pieces).into_iter());
+        if let Some((_, range)) = self.lit.and_then(|i| ranges.iter().find(|(r, _)| *r == i)) {
+            body = body.highlights(vec![(range.start, range.end)]).highlight_color(t.focus.with_a(140));
+        }
         let summary = chat_text::plain(&self.runs);
         let mut row = rect()
             .a11y_role(AccessibilityRole::ListItem)
@@ -251,19 +387,20 @@ impl Component for Row {
         let runs = self.runs.clone();
         let (tip_runs, press_runs) = (self.runs.clone(), self.runs.clone());
         let act = self.act.clone();
+        let own = self.id;
         let live = body
             .cursor(if over.read().is_some_and(|i| runs.get(i).is_some_and(|r| r.act.is_some())) { CursorIcon::Pointer } else { CursorIcon::Default })
-            .on_sized(move |e: Event<SizedEventData>| origin.set_if_modified(Bounds::of(&e)))
             .on_pointer_move(move |e: Event<PointerEventData>| {
                 let found = run_at(&find_move, &moved, e.element_location());
                 over.set_if_modified(found.as_ref().map(|(i, _)| *i));
                 let mut ui = ui;
                 match found.and_then(|(i, b)| tip_runs.get(i).filter(|r| !r.tip.is_empty()).map(|r| (r, b))) {
                     Some((run, b)) => {
-                        let o = *origin.peek();
+                        let (global, local) = (e.global_location(), e.element_location());
+                        let (ox, oy) = ((global.x - local.x) as f32, (global.y - local.y) as f32);
                         let lines: Vec<Vec<Run>> = split_lines(&run.tip);
                         let text = lines.iter().map(|l| chat_text::plain(l)).collect::<Vec<_>>().join("\n");
-                        ui.tip.set_if_modified(Some(Tip { text, lines, anchor: Bounds { x: o.x + b.x, y: o.y + b.y, w: b.w, h: b.h } }));
+                        ui.tip.set_if_modified(Some(Tip { text, lines, anchor: Bounds { x: ox + b.x, y: oy + b.y, w: b.w, h: b.h }, above: true }));
                         move_shown.set(true);
                     }
                     None => {
@@ -299,7 +436,7 @@ impl Component for Row {
                     && let Some(action) = press_runs.get(i).and_then(|r| r.act.as_ref())
                 {
                     e.stop_propagation();
-                    act.call(action.clone());
+                    act.call((own, i, action.clone()));
                 }
             });
         row = row.child(rect().width(Size::flex(1.)).child(live));
@@ -405,5 +542,47 @@ mod tests {
         assert_eq!(host("https://good.example\\@evil.example/x"), "good.example");
         let long = host(&format!("https://{}.evil.example", "a".repeat(80)));
         assert!(long.starts_with('…') && long.ends_with(".evil.example") && long.chars().count() <= HOST_MAX + 1, "{long}");
+    }
+
+    #[test]
+    fn a_second_press_on_the_same_run_within_a_second_is_ignored() {
+        let start = Instant::now();
+        let mut last = None;
+        assert!(!repeated(&mut last, 3, 1, start));
+        assert!(repeated(&mut last, 3, 1, start + Duration::from_millis(400)));
+        assert!(!repeated(&mut last, 3, 2, start + Duration::from_millis(500)), "another run");
+        assert!(!repeated(&mut last, 4, 2, start + Duration::from_millis(600)), "another line");
+        assert!(!repeated(&mut last, 4, 2, start + Duration::from_millis(600) + REPEAT), "after the second");
+    }
+
+    #[test]
+    fn the_keyboard_cycles_through_the_stops_and_wraps() {
+        assert_eq!(step(0, None, true), None);
+        assert_eq!(step(3, None, true), Some(0));
+        assert_eq!(step(3, None, false), Some(2));
+        assert_eq!(step(3, Some(2), true), Some(0));
+        assert_eq!(step(3, Some(0), false), Some(2));
+        assert_eq!(step(1, Some(0), true), Some(0));
+    }
+
+    #[test]
+    fn a_row_out_of_sight_is_scrolled_in_from_the_nearer_edge() {
+        assert_eq!(reveal(100., 200., 120., 150.), None);
+        assert_eq!(reveal(100., 200., 40., 70.), Some(-40));
+        assert_eq!(reveal(100., 200., 280., 330.), Some(-130));
+        assert_eq!(reveal(0., 0., 280., 330.), None);
+    }
+
+    #[test]
+    fn a_draft_is_kept_per_account_and_forgotten_when_emptied() {
+        keep_draft("a", "hello");
+        keep_draft("b", "/home");
+        assert_eq!((kept_draft("a"), kept_draft("b"), kept_draft("c")), ("hello".into(), "/home".into(), String::new()));
+        keep_draft("a", "");
+        assert_eq!(kept_draft("a"), "");
+        for i in 0..DRAFTS_KEPT + 5 {
+            keep_draft(&format!("k{i}"), "x");
+        }
+        assert!(DRAFTS.with(|d| d.borrow().len()) <= DRAFTS_KEPT);
     }
 }

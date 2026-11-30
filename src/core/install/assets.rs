@@ -43,7 +43,7 @@ pub fn jobs(index: &AssetIndex, assets_dir: &Path) -> Result<Vec<Job>> {
     Ok(jobs)
 }
 
-fn object_path(assets_dir: &Path, hash: &str) -> Result<PathBuf> {
+pub(crate) fn object_path(assets_dir: &Path, hash: &str) -> Result<PathBuf> {
     let prefix = hash.get(..2).filter(|_| hash.len() == 40 && hash.bytes().all(|b| b.is_ascii_hexdigit())).with_context(|| format!("invalid asset hash {hash}"))?;
     Ok(assets_dir.join("objects").join(prefix).join(hash))
 }

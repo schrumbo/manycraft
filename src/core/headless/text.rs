@@ -110,8 +110,12 @@ pub fn translate(key: &str, args: &[Value]) -> Line {
     line(&Value::Object(map))
 }
 
-/// The English text of `key`, if the client knows it.
+/// The text of `key` in the game's language for the app's when the game's texts are on disk, else the built-in English one.
 pub fn english(key: &str) -> Option<&'static str> {
+    super::lang::lookup(key).or_else(|| builtin(key))
+}
+
+fn builtin(key: &str) -> Option<&'static str> {
     TEXTS.binary_search_by(|(k, _)| (*k).cmp(key)).ok().map(|i| TEXTS[i].1)
 }
 
@@ -284,15 +288,12 @@ fn click_of(map: &Map<String, Value>) -> Option<Action> {
 }
 
 fn hover_of(map: &Map<String, Value>, left: &mut usize) -> Vec<Run> {
-    let shown = || {
-        let Value::Object(h) = map.get("hover_event").or_else(|| map.get("hoverEvent"))? else { return None };
-        if h.get("action")?.as_str()? != "show_text" {
-            return None;
-        }
-        h.get("value").or_else(|| h.get("contents"))
+    let Some(Value::Object(h)) = map.get("hover_event").or_else(|| map.get("hoverEvent")) else { return Vec::new() };
+    let mut runs = match h.get("action").and_then(Value::as_str) {
+        Some("show_text") => h.get("value").or_else(|| h.get("contents")).map(|inner| read(inner, true, left).runs).unwrap_or_default(),
+        Some("show_item") => item_tip(h, left),
+        _ => return Vec::new(),
     };
-    let Some(inner) = shown() else { return Vec::new() };
-    let mut runs = read(inner, true, left).runs;
     runs.truncate(MAX_TIP_RUNS);
     let mut room = MAX_TIP_CHARS;
     runs.retain_mut(|r| {
@@ -304,6 +305,28 @@ fn hover_of(map: &Map<String, Value>, left: &mut usize) -> Vec<Run> {
         room -= keep;
         !r.text.is_empty()
     });
+    runs
+}
+
+fn item_tip(hover: &Map<String, Value>, left: &mut usize) -> Vec<Run> {
+    let item = match hover.get("contents") {
+        Some(Value::Object(c)) => c,
+        _ => hover,
+    };
+    let Some(id) = item.get("id").and_then(Value::as_str) else { return Vec::new() };
+    let named = item.get("components").and_then(Value::as_object).and_then(|c| ["minecraft:custom_name", "custom_name", "minecraft:item_name", "item_name"].iter().find_map(|k| c.get(*k)));
+    let mut runs = match named {
+        Some(name) => read(name, true, left).runs,
+        None => {
+            let path = id.strip_prefix("minecraft:").unwrap_or(id);
+            let known = id.starts_with("minecraft:") || !id.contains(':');
+            let text = known.then(|| english(&format!("item.minecraft.{path}")).or_else(|| english(&format!("block.minecraft.{path}")))).flatten().unwrap_or(path);
+            vec![Run { text: text.to_owned(), ..Run::default() }]
+        }
+    };
+    if let Some(count) = item.get("count").or_else(|| item.get("Count")).and_then(Value::as_i64).filter(|n| *n > 1) {
+        runs.push(Run { text: format!(" ×{count}"), color: Some(0xAAAAAA), ..Run::default() });
+    }
     runs
 }
 
@@ -410,6 +433,34 @@ mod tests {
         assert!(TEXTS.windows(2).all(|w| w[0].0 < w[1].0));
         assert_eq!(english("chat.type.text"), Some("<%s> %s"));
         assert_eq!(english("no.such.key"), None);
+    }
+
+    #[test]
+    fn the_games_texts_fill_in_arguments_by_order_and_by_position_and_beat_the_built_in_ones() {
+        let pairs = [("commands.op.success", "Made %s a server operator"), ("commands.give.success.single", "Gave %1$s %2$s to %3$s"), ("swap", "%2$s before %1$s, 5%%"), ("chat.type.text", "«%s» %s")];
+        super::super::lang::with_table(&pairs, || {
+            assert_eq!(line(&json!({"translate": "commands.op.success", "with": ["Dev"]})).text, "Made Dev a server operator");
+            assert_eq!(line(&json!({"translate": "commands.give.success.single", "with": ["3", {"text": "Stone"}, "Dev"]})).text, "Gave 3 Stone to Dev");
+            assert_eq!(line(&json!({"translate": "swap", "with": ["a", "b"]})).text, "b before a, 5%");
+            assert_eq!(line(&json!({"translate": "chat.type.text", "with": ["Dev", "hi"]})).text, "«Dev» hi");
+            assert_eq!(line(&json!({"translate": "no.such.key.here"})).text, "no.such.key.here");
+            assert_eq!(line(&json!({"translate": "no.such.key.here", "fallback": "Fallback %s", "with": ["x"]})).text, "Fallback x");
+            assert_eq!(line(&json!({"translate": "multiplayer.player.joined", "with": ["Dev"]})).text, "Dev joined the game");
+        });
+    }
+
+    #[test]
+    fn a_hovered_item_shows_its_name_and_count() {
+        let tip = |hover: Value| line(&json!({"text": "x", "hover_event": hover})).runs[0].tip.iter().map(|r| r.text.clone()).collect::<String>();
+        super::super::lang::with_table(&[("item.minecraft.diamond_sword", "Diamond Sword"), ("block.minecraft.stone", "Stone")], || {
+            assert_eq!(tip(json!({"action": "show_item", "id": "minecraft:diamond_sword"})), "Diamond Sword");
+            assert_eq!(tip(json!({"action": "show_item", "id": "minecraft:stone", "count": 3})), "Stone ×3");
+            assert_eq!(tip(json!({"action": "show_item", "id": "minecraft:stone", "components": {"minecraft:custom_name": {"text": "Mine", "color": "red"}}})), "Mine");
+            assert_eq!(tip(json!({"action": "show_item", "id": "minecraft:unknown_thing"})), "unknown_thing");
+        });
+        let old = line(&json!({"text": "x", "hoverEvent": {"action": "show_item", "contents": {"id": "minecraft:stone", "Count": 2}}}));
+        assert_eq!(old.runs[0].tip.iter().map(|r| r.text.as_str()).collect::<String>(), "stone ×2");
+        assert!(line(&json!({"text": "x", "hover_event": {"action": "show_item"}})).runs[0].tip.is_empty());
     }
 
     #[test]
