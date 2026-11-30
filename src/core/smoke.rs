@@ -20,7 +20,7 @@ use super::fleet::{self, Fleet, Target};
 use super::instance::{self, Instance, Loader};
 use super::ipc::{self, ChatKind, FromMod, Level, StateKind, ToMod};
 
-const USAGE: &str = "usage: manycraft smoke --version <version> [--loader vanilla|fabric|quilt|forge|neoforge] [--timeout <seconds>] [--server <host:port> [--proxy]] [--companion <jar>]";
+pub(super) const USAGE: &str = "usage: manycraft smoke --version <version> [--loader vanilla|fabric|quilt|forge|neoforge] [--timeout <seconds>] [--server <host:port> [--proxy]] [--companion <jar>]";
 const NAME: &str = "Smoke";
 const FLAG: &str = "-Dmanycraft.smoke=true";
 const PLAYER_SIGHT: &str = "10";

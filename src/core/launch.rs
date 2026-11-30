@@ -18,7 +18,7 @@ use super::paths;
 const LAUNCHER_NAME: &str = "Manycraft";
 const CLASSPATH_SEPARATOR: &str = if cfg!(windows) { ";" } else { ":" };
 const REDACTED: &str = "<redacted>";
-const USAGE: &str = "usage: manycraft launch [--version <version>] [--account <name or id> | --name <offline name>] [--server <host:port>]";
+pub(super) const USAGE: &str = "usage: manycraft launch [--version <version>] [--account <name or id> | --name <offline name>] [--server <host:port>]";
 
 /// A signed-in account's session. Its token is never printed.
 #[derive(Clone)]

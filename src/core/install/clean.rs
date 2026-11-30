@@ -206,6 +206,8 @@ fn prune_empty(dir: &Path) -> bool {
     empty
 }
 
+pub(in crate::core) const USAGE: &str = "usage: manycraft clean [--apply] [--keep-days N]";
+
 /// `manycraft clean [--apply] [--keep-days N]`: lists what no instance needs, and removes it with `--apply`.
 pub fn cli(args: &[String]) -> i32 {
     let mut apply = false;
@@ -238,7 +240,7 @@ pub fn cli(args: &[String]) -> i32 {
 }
 
 fn usage() -> i32 {
-    eprintln!("usage: manycraft clean [--apply] [--keep-days N]");
+    eprintln!("{USAGE}");
     2
 }
 

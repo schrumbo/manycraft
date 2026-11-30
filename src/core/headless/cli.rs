@@ -13,7 +13,7 @@ use crate::core::account::offline_uuid;
 use crate::core::batch::Packs;
 use crate::core::ipc::{Click, Event, FromMod, Slot, ToMod};
 
-const USAGE: &str = "manycraft headless [--server host[:port]] [--name Bot] [--count 1] [--version 26.3] [--stagger-ms 250] [--packs ask|accept|decline] [--shots <folder>]
+pub(in crate::core) const USAGE: &str = "manycraft headless [--server host[:port]] [--name Bot] [--count 1] [--version 26.3] [--stagger-ms 250] [--packs ask|accept|decline] [--shots <folder>]
 
 Offline accounts only. Names are <name>1..<name>N when --count is above 1.
 stdin: say <text> (all), to <name> <text>, shot [<name>] (draws a picture), reconnect, respawn, accept, decline,
@@ -34,10 +34,6 @@ fn run(args: &[String]) -> Result<()> {
     let mut opts: BTreeMap<&str, &str> = BTreeMap::new();
     let mut it = args.iter();
     while let Some(flag) = it.next() {
-        if matches!(flag.as_str(), "help" | "--help" | "-h") {
-            println!("{USAGE}");
-            return Ok(());
-        }
         let name = flag.strip_prefix("--").with_context(|| format!("unknown argument {flag}"))?;
         opts.insert(name, it.next().with_context(|| format!("{flag} needs a value"))?);
     }

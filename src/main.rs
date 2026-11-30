@@ -8,6 +8,9 @@ mod view;
 fn main() {
     core::drive::check();
     let args: Vec<String> = std::env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned()).collect();
+    if let Some(code) = core::cli::answer_help(&args) {
+        std::process::exit(code);
+    }
     if args.first().is_none_or(|a| a != "apply-update")
         && let Err(e) = core::backup::before_first_start(env!("CARGO_PKG_VERSION"))
     {

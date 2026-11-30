@@ -41,7 +41,7 @@ const PROXY_BACKOFF_SECS: [u64; 4] = [2, 4, 8, 16];
 const CANCEL_SLICE: Duration = Duration::from_millis(100);
 const OFFLINE_LIFETIME: Duration = Duration::from_secs(10 * 365 * 24 * 3600);
 const SESSION_MARGIN: Duration = Duration::from_secs(10 * 60);
-const USAGE: &str = "usage: manycraft login [--proxy URL]\n       manycraft login --offline <name>\n       manycraft login --check <name or id>";
+pub(super) const USAGE: &str = "usage: manycraft login [--proxy URL]\n       manycraft login --offline <name>\n       manycraft login --check <name or id>";
 
 /// Why a sign-in failed, for the cases a person can act on. Found with `downcast_ref` on the returned error.
 #[derive(Debug, PartialEq, Eq)]

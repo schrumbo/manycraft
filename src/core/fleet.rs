@@ -64,14 +64,14 @@ const PROXY_VAR: &str = "MANYCRAFT_PROXY";
 const HEADLESS_FLAG: &str = "-Dmanycraft.headless=true";
 /// SDL reads its hints from the environment; this one keeps a macOS game out of the Dock and the app switcher.
 const MAC_BACKGROUND_VAR: &str = "SDL_MAC_BACKGROUND_APP";
-const USAGE: &str = "usage: manycraft batch create <name> [--instance <instance>] [--version <version>] [--server <host:port>] [--memory <MB>] [--mode windows|connection]
+pub(super) const USAGE: &str = "usage: manycraft batch create <name> [--instance <instance>] [--version <version>] [--server <host:port>] [--memory <MB>] [--mode windows|connection]
        manycraft batch list
        manycraft batch add <batch> <account>
        manycraft batch remove <batch> <account>
        manycraft batch instance <batch> <instance>
        manycraft batch start <batch> [--companion <jar>] [--stagger <seconds>]
        manycraft batch delete <batch>";
-const INSTANCE_USAGE: &str = "usage: manycraft instance create <name> [--version <version>] [--loader vanilla|fabric|quilt|forge|neoforge] [--memory <MB>]
+pub(super) const INSTANCE_USAGE: &str = "usage: manycraft instance create <name> [--version <version>] [--loader vanilla|fabric|quilt|forge|neoforge] [--memory <MB>]
        manycraft instance list
        manycraft instance play <instance> <account> [--companion <jar>]
        manycraft instance delete <instance>";
@@ -1910,20 +1910,28 @@ pub(super) fn new_instance(name: &str, version: Option<&str>, loader: Loader, me
     Ok(made)
 }
 
+fn cli_name<'a>(name: &'a str, what: &str) -> Result<&'a str> {
+    let name = name.trim();
+    if name.is_empty() {
+        bail!("a {what} needs a name");
+    }
+    if name.starts_with('-') {
+        bail!("a {what} name cannot start with -, {name} looks like an option");
+    }
+    Ok(name)
+}
+
 fn create(name: &str, args: &[&str]) -> Result<i32> {
     let Some(flags) = flags(args, &["--instance", "--version", "--server", "--memory", "--mode"]) else {
         eprintln!("{USAGE}");
         return Ok(2);
     };
+    let name = cli_name(name, "batch")?;
     let connection = match flags.get("--mode").copied() {
         None | Some("windows") => false,
         Some("connection") => true,
         Some(other) => bail!("--mode is windows or connection, not {other}"),
     };
-    let name = name.trim();
-    if name.is_empty() {
-        bail!("a batch needs a name");
-    }
     if flags.contains_key("--instance") && flags.contains_key("--version") {
         bail!("--version belongs to the instance; leave it out with --instance");
     }
@@ -2026,10 +2034,7 @@ fn create_instance(name: &str, args: &[&str]) -> Result<i32> {
         eprintln!("{INSTANCE_USAGE}");
         return Ok(2);
     };
-    let name = name.trim();
-    if name.is_empty() {
-        bail!("an instance needs a name");
-    }
+    let name = cli_name(name, "instance")?;
     if instance::load_all()?.iter().any(|i| i.name.eq_ignore_ascii_case(name)) {
         bail!("an instance named {name} exists already");
     }
@@ -3548,6 +3553,15 @@ mod tests {
         let mut account = Account::offline("AltThree").unwrap();
         account.id = Uuid::nil();
         assert!(free(&mut HashMap::new(), &reserved, "other", "j", &account, &other).is_err());
+    }
+
+    #[test]
+    fn cli_names_cannot_look_like_options() {
+        assert_eq!(cli_name("  Farm ", "batch").unwrap(), "Farm");
+        assert!(cli_name("   ", "batch").is_err());
+        for bad in ["--help", "-h", " --x"] {
+            assert!(format!("{:#}", cli_name(bad, "instance").unwrap_err()).contains("cannot start with -"), "{bad}");
+        }
     }
 
     #[test]

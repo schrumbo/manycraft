@@ -32,7 +32,7 @@ const LOADERS: [(&str, MakeLoader); 4] = [
 ];
 const OTHER_LOADERS: [(&str, &str); 1] = [("com.mumfrey.liteloader", "LiteLoader")];
 const MAX_DEPTH: usize = 32;
-const USAGE: &str = "usage: manycraft prism list
+pub(super) const USAGE: &str = "usage: manycraft prism list
        manycraft prism import <instance> [--name <name>]
        manycraft prism accounts [--import]";
 

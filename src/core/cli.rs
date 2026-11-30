@@ -5,10 +5,9 @@ pub fn run(args: &[String]) -> Option<i32> {
     if cmd == super::webauth::SUBCOMMAND {
         return Some(super::signin_window::cli(rest));
     }
-    let run = COMMANDS.iter().find(|(name, _)| name == cmd)?.1;
+    let run = COMMANDS.iter().find(|(name, ..)| name == cmd)?.2;
     attach_console();
-    let asks_help = rest.iter().any(|a| matches!(a.as_str(), "help" | "--help" | "-h"));
-    if !asks_help && !matches!(cmd.as_str(), "apply-update" | "folders" | "help" | "--help" | "-h") {
+    if !matches!(cmd.as_str(), "apply-update" | "folders" | "help" | "--help" | "-h") {
         for problem in super::migrate::run().problems {
             eprintln!("{problem}");
         }
@@ -17,25 +16,42 @@ pub fn run(args: &[String]) -> Option<i32> {
     Some(run(rest))
 }
 
-type Command = (&'static str, fn(&[String]) -> i32);
+/// Prints the usage of the subcommand `args` ask help for, returning the exit code; nothing is read or written.
+pub fn answer_help(args: &[String]) -> Option<i32> {
+    let (cmd, rest) = args.split_first()?;
+    let (_, usage, _) = COMMANDS.iter().find(|(name, ..)| name == cmd)?;
+    let asked = matches!(cmd.as_str(), "help" | "--help" | "-h") || rest.first().is_some_and(|a| a == "help") || rest.iter().any(|a| matches!(a.as_str(), "--help" | "-h"));
+    if !asked {
+        return None;
+    }
+    attach_console();
+    println!("{usage}");
+    Some(0)
+}
+
+type Command = (&'static str, &'static str, fn(&[String]) -> i32);
+
+const HELP: &str = "manycraft [--play <instance> [--account <id>]] [file.mrpack]
+
+commands: login, launch, batch, instance, mods, prism, launchers, mrpack, clean, smoke, headless, folders, help";
 
 const COMMANDS: [Command; 16] = [
-    ("login", super::auth::cli),
-    ("launch", super::launch::cli),
-    ("batch", super::fleet::cli),
-    ("instance", super::fleet::instance_cli),
-    ("mods", super::modrinth::cli),
-    ("prism", super::prism::cli),
-    ("launchers", super::launchers::cli),
-    ("mrpack", super::mrpack::cli),
-    ("clean", super::install::clean::cli),
-    ("smoke", super::smoke::cli),
-    ("headless", super::headless::cli),
-    ("folders", super::folders::cli),
-    ("apply-update", super::updater::install::cli),
-    ("help", help),
-    ("--help", help),
-    ("-h", help),
+    ("login", super::auth::USAGE, super::auth::cli),
+    ("launch", super::launch::USAGE, super::launch::cli),
+    ("batch", super::fleet::USAGE, super::fleet::cli),
+    ("instance", super::fleet::INSTANCE_USAGE, super::fleet::instance_cli),
+    ("mods", super::modrinth::USAGE, super::modrinth::cli),
+    ("prism", super::prism::USAGE, super::prism::cli),
+    ("launchers", super::launchers::USAGE, super::launchers::cli),
+    ("mrpack", super::mrpack::USAGE, super::mrpack::cli),
+    ("clean", super::install::clean::USAGE, super::install::clean::cli),
+    ("smoke", super::smoke::USAGE, super::smoke::cli),
+    ("headless", super::headless::USAGE, super::headless::cli),
+    ("folders", super::folders::USAGE, super::folders::cli),
+    ("apply-update", super::updater::install::USAGE, super::updater::install::cli),
+    ("help", HELP, help),
+    ("--help", HELP, help),
+    ("-h", HELP, help),
 ];
 
 /// Whether `first` names a subcommand that runs without a window.
@@ -44,7 +60,7 @@ pub fn is_command(first: &str) -> bool {
     if first == super::webauth::SUBCOMMAND {
         return true;
     }
-    COMMANDS.iter().any(|(name, _)| *name == first)
+    COMMANDS.iter().any(|(name, ..)| *name == first)
 }
 
 /// What a start without a subcommand asks the manager for.
@@ -69,9 +85,7 @@ pub fn start(args: &[std::ffi::OsString]) -> Option<Start> {
 }
 
 fn help(_: &[String]) -> i32 {
-    println!("manycraft [--play <instance> [--account <id>]] [file.mrpack]
-
-commands: login, launch, batch, instance, mods, prism, launchers, mrpack, clean, smoke, headless, folders, help");
+    println!("{HELP}");
     0
 }
 

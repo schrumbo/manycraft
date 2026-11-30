@@ -58,7 +58,7 @@ pub const PAGE: usize = 20;
 const CHANGELOGS: usize = 5;
 pub(super) const DISABLED: &str = ".disabled";
 const LEDGER: &str = "mods.managed";
-const USAGE: &str = "usage: manycraft mods search <query> [--version <version>]\n       manycraft mods resolve <slug>... [--version <version>]";
+pub(super) const USAGE: &str = "usage: manycraft mods search <query> [--version <version>]\n       manycraft mods resolve <slug>... [--version <version>]";
 
 /// One search result.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]

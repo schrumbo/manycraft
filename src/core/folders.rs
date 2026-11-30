@@ -507,11 +507,13 @@ fn move_one(root: &Path, folder: &OsStr, head: &Head, busy: &dyn Fn(&str) -> boo
     Ok(Outcome::Moved)
 }
 
+pub(super) const USAGE: &str = "usage: manycraft folders undo";
+
 /// `manycraft folders undo`: moves every instance back to a folder named after its id, for going back to a Manycraft
 /// before 0.9.4. Close Manycraft first; an instance whose game runs stays.
 pub fn cli(args: &[String]) -> i32 {
     if args.first().map(String::as_str) != Some("undo") || args.len() != 1 {
-        eprintln!("usage: manycraft folders undo");
+        eprintln!("{USAGE}");
         return 2;
     }
     let report = undo_in(&paths::instances_dir(), &running);

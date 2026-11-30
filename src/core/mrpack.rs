@@ -41,7 +41,7 @@ const MAX_NAME: usize = 40;
 const THREADS: usize = 8;
 const FALLBACK_NAME: &str = "Modpack";
 static NAMING: Mutex<()> = Mutex::new(());
-const USAGE: &str = "usage: manycraft mrpack import <file.mrpack|prism.zip|prism folder>
+pub(super) const USAGE: &str = "usage: manycraft mrpack import <file.mrpack|prism.zip|prism folder>
        manycraft mrpack export <instance> <file.mrpack>";
 
 /// Why a pack or folder cannot become an instance, in terms the UI can explain.

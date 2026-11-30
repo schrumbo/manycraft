@@ -17,7 +17,7 @@ use super::{fleet, modrinth, mrpack};
 
 /// Folder inside an instance that holds imported worlds until the first game of the instance moves them into its game folder.
 pub const SAVES_SEED: &str = "saves";
-const USAGE: &str = "usage: manycraft launchers list [<folder>]
+pub(super) const USAGE: &str = "usage: manycraft launchers list [<folder>]
        manycraft launchers import <launcher:id> [--worlds] [--name <name>]";
 
 /// The launchers an import can read.

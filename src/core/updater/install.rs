@@ -132,10 +132,12 @@ fn detached(command: &mut Command) -> std::io::Result<()> {
     command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).process_group(0).spawn().map(drop)
 }
 
+pub(in crate::core) const USAGE: &str = "usage: manycraft apply-update <plan> <pid>";
+
 /// `manycraft apply-update <plan> <pid>`: waits for `pid` to end, then carries out the plan.
 pub fn cli(args: &[String]) -> i32 {
     let [plan_path, pid] = args else {
-        eprintln!("usage: manycraft apply-update <plan> <pid>");
+        eprintln!("{USAGE}");
         return 2;
     };
     let plan_path = PathBuf::from(plan_path);
