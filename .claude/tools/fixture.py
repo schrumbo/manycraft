@@ -34,11 +34,13 @@ for g in range(groups):
     write(os.path.join(home, "batches", batch_id, "batch.json"), {
         "id": batch_id,
         "name": names[g],
-        "game_version": "26.3",
-        "loader_version": None,
-        "mods": [],
+        "instance_id": batch_id,
         "server": None,
-        "memory_mb": 2048,
         "accounts": [a["id"] for i, a in enumerate(accounts) if i % groups == g],
-        "jvm_args": [],
+    })
+    write(os.path.join(home, "instances", names[g], "instance.json"), {
+        "id": batch_id,
+        "name": names[g],
+        "game_version": "26.3",
+        "memory_mb": 2048,
     })
