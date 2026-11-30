@@ -123,7 +123,7 @@ fn home() -> Home {
     fs::write(batches.join(&headless.id).join("shots").join("a.png"), "png").unwrap();
     let mut game = Batch::new("Spieler", &instance.id);
     game.accounts = vec![Uuid::from_u128(3)];
-    game.set_unattended(Unattended { mode: RunMode::Hidden, screenshots: Some(15), packs: Packs::Decline, after_death: AfterDeath::Wait });
+    game.set_unattended(Unattended { mode: RunMode::Hidden, screenshots: Some(15), packs: Packs::Decline, pack_art: true, after_death: AfterDeath::Wait });
     game.conduct = vec![Conduct { server: "127.0.0.1:25565".into(), hash: "abc".into() }];
     batch::save_in(&batches, &game).unwrap();
     let legacy = "b0".to_owned();
