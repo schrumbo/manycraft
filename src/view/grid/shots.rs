@@ -45,7 +45,7 @@ pub fn open_from_dialog(store: Store, key: &str, moment: Option<usize>) {
 
 /// Leaves the screenshots sheet of game `key`: back to its dialog when it came from there, else closes.
 fn leave(store: Store, key: &str, back: bool) {
-    if back {
+    if back && store.model.peek().games.get(key).is_some_and(|g| g.connection) {
         crate::view::sheets::screen::open(store, key);
     } else {
         sheet::close(store.ui);
@@ -342,14 +342,15 @@ impl Component for Files {
         let at = current.read().as_ref().and_then(|p| shown.shots.0.iter().position(|s| &s.path == p)).unwrap_or(0);
         let name = place.as_ref().map(|p| p.name.clone()).unwrap_or_default();
         let heading = if name.is_empty() { tr("Screenshots") } else { trf("Screenshots von %@", &[&name]) };
-        let empty = !shown.loaded || count == 0;
+        let empty = shown.loaded && count == 0;
         let width = if empty { frame::SHEET_NARROW } else { (w - space::L * 2.).clamp(frame::SHEET_NARROW, WIDTH_MAX) };
         let height = (h - frame::SHEET_TOP - space::L - CARD_CHROME).max(HEIGHT_MIN);
         let ui = store.ui;
         let done = Primary { label: tr("Fertig"), disabled: None, danger: false, busy: false, run: EventHandler::new(move |_| sheet::close(ui)) };
-        let body = if empty {
-            let text = if shown.loaded { tr("Noch keine Screenshots. Doppelklick auf die Kachel nimmt einen auf.") } else { tr("Screenshots werden gesucht …") };
-            rect().width(Size::fill()).padding((space::L, 0.)).cross_align(Alignment::Center).child(para(&t, text, font::CALLOUT, t.text2).text_align(TextAlign::Center)).into_element()
+        let body = if !shown.loaded {
+            rect().width(Size::fill()).height(Size::px(HEIGHT_MIN)).center().child(para(&t, tr("Screenshots werden gesucht …"), font::CALLOUT, t.text2).text_align(TextAlign::Center)).into_element()
+        } else if count == 0 {
+            rect().width(Size::fill()).padding((space::L, 0.)).cross_align(Alignment::Center).child(para(&t, tr("Noch keine Screenshots. Doppelklick auf die Kachel nimmt einen auf."), font::CALLOUT, t.text2).text_align(TextAlign::Center)).into_element()
         } else {
             let who = match shown.shots.0.get(at) {
                 Some(s) if is_above(&s.path) => trf("%@ · von oben", &[&name]),
