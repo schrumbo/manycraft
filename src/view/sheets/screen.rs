@@ -39,7 +39,7 @@ const CARD_CHROME: f32 = 140.;
 const GUTTER: f32 = space::M;
 const PICTURE_RESERVE: f32 = 112.;
 const PICTURE_MIN: f32 = 200.;
-const WIDE_MIN: f32 = 980.;
+const WIDE_MIN: f32 = 860.;
 const CHAT_W: f32 = 340.;
 const CARD_MAX: f32 = 1120.;
 const PICTURE_MAX: f32 = 720.;
@@ -231,7 +231,7 @@ impl Component for Screen {
         }
         let headless = game.is_some_and(|g| g.headless);
         drop(m);
-        let talk = Talk { key: key.clone(), live, focus: true, ask };
+        let talk = Talk { key: key.clone(), live, focus: wide, ask };
         let content = if wide {
             rect()
                 .width(Size::fill())
@@ -259,7 +259,7 @@ impl Component for Screen {
         });
         if headless {
             let shots = key.clone();
-            card = card.leading(Button::new("screen.shots", tr("Screenshots")).plain().glyph(Icon::Image).on_press(move |_| crate::view::grid::shots::open(store, &shots)));
+            card = card.leading(Button::new("screen.shots", tr("Screenshots")).plain().glyph(Icon::Image).on_press(move |_| crate::view::grid::shots::open_from_dialog(store, &shots, None)));
         }
         card
     }
