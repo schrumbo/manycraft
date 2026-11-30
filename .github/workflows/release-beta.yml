@@ -2,7 +2,7 @@ name: Release beta
 
 on:
   push:
-    tags: ['v*-beta.*']
+    tags: ['v*-beta.*', 'v*-rc.*']
 
 concurrency:
   group: release-beta
@@ -34,8 +34,8 @@ jobs:
           SHA=$(git rev-parse HEAD)
           TAG="$GITHUB_REF_NAME"
           case "$VERSION" in
-            *-beta.*) ;;
-            *) echo "::error::Cargo.toml says $VERSION, which is not a beta version."; exit 1 ;;
+            *-beta.*|*-rc.*) ;;
+            *) echo "::error::Cargo.toml says $VERSION, which is not a beta or release candidate version."; exit 1 ;;
           esac
           if [ "v$VERSION" != "$TAG" ]; then
             echo "::error::The tag $TAG does not match Cargo.toml ($VERSION). Delete the tag, fix the version and tag again."

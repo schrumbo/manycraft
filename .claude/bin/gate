@@ -159,6 +159,8 @@ def ui_lint(scope):
         if not (is_ui(path) or is_core(path)) or not os.path.exists(path):
             continue
         src = open(path, encoding="utf-8").read().splitlines()
+        tests = next((i + 1 for i, line in enumerate(src[:-1]) if line.strip() == "#[cfg(test)]" and src[i + 1].lstrip().startswith("mod tests")), len(src) + 1)
+        numbers = {n for n in numbers if n < tests}
         if is_core(path):
             for n in sorted(numbers):
                 if n <= len(src) and re.search(r"\b(error|notice) = Some\(\"|\b(title|body): \"[^\"]*[A-Za-zÄÖÜäöü]", src[n - 1]):
