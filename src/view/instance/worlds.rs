@@ -18,7 +18,7 @@ use crate::core::fleet::Quick;
 use crate::core::i18n::{tr, trf};
 use crate::core::instance::{Final, Instance, games_dir};
 use crate::core::snapshot::{self, Snapshot};
-use crate::core::worlds::{self, Backup, Mode, Progress, Server, World};
+use crate::core::worlds::{self, Backup, Mode, Progress, Removed, Server, World};
 use crate::ui::forms::{self, Problem};
 use crate::ui::instance_files::{FileUndo, bytes, stamp, when};
 use crate::ui::theme::files;
@@ -714,7 +714,7 @@ impl Page {
         }
         self.writing.soft(|w| *w = true);
         let (page, path) = (self.clone(), self.servers_file());
-        let shown = if name.is_empty() { address.clone() } else { name.clone() };
+        let shown = if name.trim().is_empty() { address.clone() } else { name.clone() };
         spawn_in_window(async move {
             let result = off_ui(move || worlds::add_server(&path, &name, &address)).await;
             page.writing.soft(|w| *w = false);
@@ -734,16 +734,16 @@ impl Page {
             return;
         }
         self.writing.soft(|w| *w = true);
-        let (page, path, id) = (self.clone(), self.servers_file(), self.id.clone());
+        let (page, path) = (self.clone(), self.servers_file());
         spawn_in_window(async move {
             let gone = server.clone();
             let result = off_ui(move || worlds::remove_server(&path, &gone)).await;
             page.writing.soft(|w| *w = false);
             let what = trf("„%@“ wurde nicht entfernt.", &[&server.name]);
             match result {
-                Some(Ok(raw)) => {
+                Some(Ok(back)) => {
                     page.server.soft(|s| *s = None);
-                    offer_server(page.store, id, server.name, server.at, raw);
+                    offer_server(page.clone(), server.name, back);
                 }
                 Some(Err(e)) => {
                     toast::show(page.store.ui, forms::explain_as(what, &e).text, None);
@@ -1018,33 +1018,38 @@ fn games_running(store: Store, id: &str) -> bool {
     store.model.peek().games.values().any(|g| g.instance_id == id && g.phase.is_active())
 }
 
-fn offer_server(store: Store, instance: String, name: String, at: usize, raw: Vec<u8>) {
+fn offer_server(page: Page, name: String, back: Removed) {
     let text = trf("„%@“ entfernt.", &[&name]);
-    let back = EventHandler::new(move |_| put_back(store, instance.clone(), name.clone(), at, raw.clone()));
-    toast::show_kept(store.ui, text, back);
+    let store = page.store;
+    let undo = EventHandler::new(move |_| put_back(page.clone(), name.clone(), back.clone()));
+    toast::show_kept(store.ui, text, undo);
 }
 
-fn put_back(store: Store, instance: String, name: String, at: usize, raw: Vec<u8>) {
-    let Some(dir) = store.model.peek().instance(&instance).map(Instance::dir) else {
+fn put_back(page: Page, name: String, back: Removed) {
+    let store = page.store;
+    let Some(path) = store.model.peek().instance(&page.id).map(|i| i.dir().join("servers.dat")) else {
         toast::show(store.ui, tr("Diese Instanz gibt es nicht mehr."), None);
         return;
     };
-    if games_running(store, &instance) {
-        toast::show(store.ui, tr("Solange ein Spiel dieser Instanz läuft, bleibt die Serverliste, wie sie ist. Das Spiel würde sie beim Beenden überschreiben."), None);
-        offer_server(store, instance, name, at, raw);
+    if let Some(why) = page.servers_blocked() {
+        toast::show(store.ui, why, None);
+        offer_server(page, name, back);
         return;
     }
+    page.writing.soft(|w| *w = true);
     spawn_in_window(async move {
-        let (path, entry) = (dir.join("servers.dat"), raw.clone());
-        match off_ui(move || worlds::restore_server(&path, at, &entry)).await {
+        let entry = back.clone();
+        let result = off_ui(move || worlds::restore_server(&path, &entry)).await;
+        page.writing.soft(|w| *w = false);
+        match result {
             Some(Ok(())) => actions::changed(store),
             Some(Err(e)) => {
                 toast::show(store.ui, forms::explain_as(tr("Nicht zurückgeholt."), &e).text, None);
                 if !actions::permanent(&e) {
-                    offer_server(store, instance, name, at, raw);
+                    offer_server(page, name, back);
                 }
             }
-            None => offer_server(store, instance, name, at, raw),
+            None => offer_server(page, name, back),
         }
     });
 }

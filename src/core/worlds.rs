@@ -614,9 +614,17 @@ pub struct Server {
     pub at: usize,
 }
 
-/// The servers of the list at `path`, a servers.dat, in its order; empty when it is missing or unreadable.
+/// The servers of the list at `path`, a servers.dat, in its order; empty when it is unreadable. A missing list shows the newest one of the game folders next to it, the one the next start adopts.
 pub fn servers(path: &Path) -> Vec<Server> {
-    std::fs::read(path).ok().and_then(|bytes| parse_servers(&bytes).ok()).unwrap_or_default()
+    let bytes = if std::fs::symlink_metadata(path).is_ok() { std::fs::read(path).ok() } else { super::sync::newest_servers(&game_folders(path)) };
+    bytes.and_then(|bytes| parse_servers(&bytes).ok()).unwrap_or_default()
+}
+
+fn game_folders(path: &Path) -> Vec<PathBuf> {
+    let Some(dir) = path.parent() else { return Vec::new() };
+    let mut folders: Vec<PathBuf> = std::fs::read_dir(instance::games_dir(dir)).into_iter().flatten().filter_map(Result::ok).map(|e| e.path()).filter(|p| p.is_dir()).collect();
+    folders.sort();
+    folders
 }
 
 struct Raw {
@@ -816,44 +824,70 @@ fn entries_in(bytes: &Option<Vec<u8>>) -> Result<usize> {
     }
 }
 
-fn put_entry(path: &Path, at: usize, entry: &[u8]) -> Result<usize> {
-    let bytes = read_servers(path)?;
-    let before = entries_in(&bytes)?;
-    let (out, placed) = insert_entry(bytes, at, entry)?;
-    super::net::write_atomic(path, &checked(out, before + 1)?)?;
-    Ok(placed)
+fn adopted(path: &Path) -> Result<()> {
+    super::sync::adopt_servers(path, &game_folders(path))
 }
 
-/// Appends a server to the list at `path`, a servers.dat made new when it is missing; every other byte of the file stays. Returns where the entry stands.
+fn put_entry(path: &Path, entry: &[u8], at: impl FnOnce(&[u8]) -> Option<usize>) -> Result<usize> {
+    super::sync::with_templates(|| {
+        adopted(path)?;
+        let bytes = read_servers(path)?;
+        let before = entries_in(&bytes)?;
+        let at = at(bytes.as_deref().unwrap_or_default()).unwrap_or(usize::MAX);
+        let (out, placed) = insert_entry(bytes, at, entry)?;
+        super::net::write_atomic(path, &checked(out, before + 1)?)?;
+        Ok(placed)
+    })
+}
+
+/// Appends a server to the list at `path`, a servers.dat made new when it is missing and no game folder has one; every other byte of the file stays. An empty name becomes the address. Returns where the entry stands.
 pub fn add_server(path: &Path, name: &str, address: &str) -> Result<usize> {
     let mut entry = Vec::new();
     put_string(&mut entry, "ip", address)?;
-    put_string(&mut entry, "name", name)?;
+    put_string(&mut entry, "name", if name.trim().is_empty() { address } else { name })?;
     entry.push(0);
-    put_entry(path, usize::MAX, &entry)
+    put_entry(path, &entry, |_| None)
 }
 
-/// Takes `server` out of the list at `path` and returns the entry's bytes for [`restore_server`]; refused when the file no longer holds that server at that place.
-pub fn remove_server(path: &Path, server: &Server) -> Result<Vec<u8>> {
-    let stale = || Final(tr("Die Serverliste hat sich geändert."));
-    let mut bytes = read_servers(path)?.ok_or_else(stale)?;
-    let found = layout(&bytes).map_err(|_| broken())?;
-    let list = found.list.filter(|l| l.kind == 10).ok_or_else(stale)?;
-    let raw = list.entries.get(server.at).ok_or_else(stale)?;
-    if raw.server(server.at).as_ref() != Some(server) {
-        return Err(stale().into());
-    }
-    let removed = bytes[raw.span.clone()].to_vec();
-    bytes.drain(raw.span.clone());
-    let count = i32::try_from(list.entries.len() - 1)?;
-    bytes[list.kind_at + 1..list.kind_at + 5].copy_from_slice(&count.to_be_bytes());
-    super::net::write_atomic(path, &checked(bytes, list.entries.len() - 1)?)?;
-    Ok(removed)
+/// An entry [`remove_server`] took out, with the neighbours it had, for [`restore_server`].
+#[derive(Clone, Debug)]
+pub struct Removed {
+    entry: Vec<u8>,
+    at: usize,
+    before: Option<Vec<u8>>,
+    after: Option<Vec<u8>>,
 }
 
-/// Puts an entry that [`remove_server`] returned back at place `at`, or at the end when the list is shorter now.
-pub fn restore_server(path: &Path, at: usize, entry: &[u8]) -> Result<()> {
-    put_entry(path, at, entry).map(|_| ())
+/// Takes `server` out of the list at `path` and returns what [`restore_server`] needs; refused when the file no longer holds that server at that place.
+pub fn remove_server(path: &Path, server: &Server) -> Result<Removed> {
+    super::sync::with_templates(|| {
+        adopted(path)?;
+        let stale = || Final(tr("Die Serverliste hat sich geändert."));
+        let mut bytes = read_servers(path)?.ok_or_else(stale)?;
+        let found = layout(&bytes).map_err(|_| broken())?;
+        let list = found.list.filter(|l| l.kind == 10).ok_or_else(stale)?;
+        let raw = list.entries.get(server.at).ok_or_else(stale)?;
+        if raw.server(server.at).as_ref() != Some(server) {
+            return Err(stale().into());
+        }
+        let neighbour = |at: Option<usize>| at.and_then(|at| list.entries.get(at)).map(|e| bytes[e.span.clone()].to_vec());
+        let removed = Removed { entry: bytes[raw.span.clone()].to_vec(), at: server.at, before: neighbour(server.at.checked_sub(1)), after: neighbour(Some(server.at + 1)) };
+        bytes.drain(raw.span.clone());
+        let count = i32::try_from(list.entries.len() - 1)?;
+        bytes[list.kind_at + 1..list.kind_at + 5].copy_from_slice(&count.to_be_bytes());
+        super::net::write_atomic(path, &checked(bytes, list.entries.len() - 1)?)?;
+        Ok(removed)
+    })
+}
+
+/// Puts an entry that [`remove_server`] took out back behind the neighbour it had before, or ahead of the one it had after, or at its old place when neither is left.
+pub fn restore_server(path: &Path, back: &Removed) -> Result<()> {
+    let at = |bytes: &[u8]| {
+        let entries = layout(bytes).ok()?.list?.entries;
+        let find = |want: &Option<Vec<u8>>| want.as_ref().and_then(|w| entries.iter().position(|e| bytes[e.span.clone()] == w[..]));
+        find(&back.before).map(|p| p + 1).or_else(|| find(&back.after)).or(Some(back.at))
+    };
+    put_entry(path, &back.entry, at).map(|_| ())
 }
 
 fn decode_icon(text: &str) -> Option<Vec<u8>> {
@@ -1209,7 +1243,7 @@ pub(crate) mod tests {
         assert_eq!(servers(&path).iter().map(|s| s.address.as_str()).collect::<Vec<_>>(), ["farm.example", "two.example:25570", "new.example"]);
         let gone = servers(&path).into_iter().find(|s| s.address == "new.example").unwrap();
         let removed = remove_server(&path, &gone).unwrap();
-        assert_eq!(removed, entry("Neu", "new.example", None, false));
+        assert_eq!(removed.entry, entry("Neu", "new.example", None, false));
         assert_eq!(std::fs::read(&path).unwrap(), file);
     }
 
@@ -1221,15 +1255,103 @@ pub(crate) mod tests {
         std::fs::write(&path, &file).unwrap();
         let first = servers(&path).remove(0);
         let removed = remove_server(&path, &first).unwrap();
-        assert_eq!(removed, entries[0]);
+        assert_eq!(removed.entry, entries[0]);
         assert_eq!(std::fs::read(&path).unwrap(), list_file(&entries[1..], 10, true, true));
-        restore_server(&path, first.at, &removed).unwrap();
+        restore_server(&path, &removed).unwrap();
         assert_eq!(std::fs::read(&path).unwrap(), file);
         let second = servers(&path).remove(1);
         assert_eq!(second.at, 2);
         let removed = remove_server(&path, &second).unwrap();
-        restore_server(&path, 99, &removed).unwrap();
+        restore_server(&path, &removed).unwrap();
         assert_eq!(std::fs::read(&path).unwrap(), file);
+    }
+
+    fn plain() -> Vec<Vec<u8>> {
+        vec![entry("A", "a.example", None, false), entry("B", "b.example", None, false), entry("C", "c.example", None, false)]
+    }
+
+    fn list_of(entries: &[Vec<u8>]) -> Vec<u8> {
+        list_file(entries, 10, true, true)
+    }
+
+    fn undo_each(path: &Path, order: &[&str]) -> Vec<Removed> {
+        order.iter().map(|a| remove_server(path, &servers(path).into_iter().find(|s| s.address == *a).unwrap()).unwrap()).collect()
+    }
+
+    #[test]
+    fn undoing_removals_out_of_order_restores_the_original_order() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("servers.dat");
+        let file = list_of(&plain());
+        std::fs::write(&path, &file).unwrap();
+        let gone = undo_each(&path, &["a.example", "c.example"]);
+        restore_server(&path, &gone[0]).unwrap();
+        restore_server(&path, &gone[1]).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), file);
+        let gone = undo_each(&path, &["a.example", "b.example"]);
+        restore_server(&path, &gone[0]).unwrap();
+        restore_server(&path, &gone[1]).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), file);
+        let gone = undo_each(&path, &["b.example", "a.example", "c.example"]);
+        for back in &gone {
+            restore_server(&path, back).unwrap();
+        }
+        assert_eq!(servers(&path).len(), 3);
+    }
+
+    fn game_list(inst: &Path, account: &str, entries: &[Vec<u8>], age: u64) -> PathBuf {
+        let folder = instance::games_dir(inst).join(account);
+        std::fs::create_dir_all(&folder).unwrap();
+        let file = folder.join("servers.dat");
+        std::fs::write(&file, list_of(entries)).unwrap();
+        let at = std::time::SystemTime::now() - std::time::Duration::from_secs(age);
+        std::fs::File::options().write(true).open(&file).unwrap().set_modified(at).unwrap();
+        folder
+    }
+
+    #[test]
+    fn adding_without_a_template_adopts_the_newest_game_list_and_a_start_loses_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let three = plain();
+        let older = game_list(dir.path(), "a1", &three[..2], 100);
+        let newer = game_list(dir.path(), "a2", &three, 10);
+        let path = dir.path().join("servers.dat");
+        assert_eq!(servers(&path).len(), 3);
+        add_server(&path, "Neu", "new.example").unwrap();
+        assert_eq!(servers(&path).len(), 4);
+        assert_eq!(std::fs::read(&path).unwrap(), list_of(&[three.clone(), vec![entry("Neu", "new.example", None, false)]].concat()));
+        assert_eq!(std::fs::read(older.join("servers.dat.old-1")).unwrap(), list_of(&three[..2]));
+        assert!(!newer.join("servers.dat.old-1").exists());
+        crate::core::sync::copy_servers(&path, &older, &[newer.clone()], true).unwrap();
+        crate::core::sync::copy_servers(&path, &newer, &[older.clone()], true).unwrap();
+        assert_eq!(std::fs::read(older.join("servers.dat")).unwrap(), std::fs::read(&path).unwrap());
+        assert_eq!(std::fs::read(newer.join("servers.dat")).unwrap(), std::fs::read(&path).unwrap());
+        assert_eq!(servers(&newer.join("servers.dat")).len(), 4);
+    }
+
+    #[test]
+    fn removing_without_a_template_adopts_too() {
+        let dir = tempfile::tempdir().unwrap();
+        let three = plain();
+        let folder = game_list(dir.path(), "a1", &three, 10);
+        let path = dir.path().join("servers.dat");
+        let first = servers(&path).remove(0);
+        remove_server(&path, &first).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), list_of(&three[1..]));
+        assert_eq!(std::fs::read(folder.join("servers.dat")).unwrap(), list_of(&three));
+    }
+
+    #[test]
+    fn an_empty_name_is_written_as_the_address() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("servers.dat");
+        add_server(&path, "  ", "a.example").unwrap();
+        add_server(&path, "", "b.example").unwrap();
+        add_server(&path, " Bee ", "c.example").unwrap();
+        let names: Vec<String> = parse_servers(&std::fs::read(&path).unwrap()).unwrap().into_iter().map(|s| s.name).collect();
+        assert_eq!(names, ["a.example", "b.example", " Bee "]);
+        let raw = layout(&std::fs::read(&path).unwrap()).unwrap().list.unwrap().entries;
+        assert_eq!(raw[0].name, "a.example");
     }
 
     #[test]
