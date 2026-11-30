@@ -15,6 +15,7 @@ pub struct Row {
     id: String,
     title: String,
     detail: Option<String>,
+    body: Option<Element>,
     glyph: Option<Icon>,
     leading: Option<Element>,
     trailing: Option<Element>,
@@ -24,18 +25,25 @@ pub struct Row {
     compact: Option<Option<Element>>,
     height: f32,
     on_press: Option<EventHandler<()>>,
+    on_focus: Option<EventHandler<()>>,
     on_secondary: Option<EventHandler<(f32, f32)>>,
 }
 
 impl Row {
     pub fn new(id: impl Into<String>, title: impl Into<String>) -> Self {
-        Self { id: id.into(), title: title.into(), detail: None, glyph: None, leading: None, trailing: None, reveal: None, selected: false, disabled: false, compact: None, height: frame::ROW, on_press: None, on_secondary: None }
+        Self { id: id.into(), title: title.into(), detail: None, body: None, glyph: None, leading: None, trailing: None, reveal: None, selected: false, disabled: false, compact: None, height: frame::ROW, on_press: None, on_focus: None, on_secondary: None }
     }
 
     /// A second, quieter line under the title.
     pub fn detail(mut self, detail: impl Into<String>) -> Self {
         self.detail = Some(detail.into());
         self.height = self.height.max(frame::ROW + font::CAPTION + space::XS);
+        self
+    }
+
+    /// Content under the title in place of a detail line; set the height with `height`.
+    pub fn body(mut self, body: impl IntoElement) -> Self {
+        self.body = Some(body.into_element());
         self
     }
 
@@ -88,6 +96,12 @@ impl Row {
         self
     }
 
+    /// Called when the keyboard moves the focus onto the row.
+    pub fn on_focus(mut self, handler: impl FnMut(()) + 'static) -> Self {
+        self.on_focus = Some(EventHandler::new(handler));
+        self
+    }
+
     /// Called with the pointer position on a right click, to open a context menu there.
     pub fn on_secondary(mut self, handler: impl FnMut((f32, f32)) + 'static) -> Self {
         self.on_secondary = Some(EventHandler::new(handler));
@@ -101,6 +115,12 @@ impl Component for Row {
         let a11y = use_a11y();
         let focus = use_focus(a11y);
         let mut hovered = use_state(|| false);
+        let on_focus = self.on_focus.clone();
+        use_side_effect_with_deps(&(focus() == Focus::Keyboard), move |keyboard| {
+            if *keyboard && let Some(h) = &on_focus {
+                h.call(());
+            }
+        });
         let spot = use_spot(&self.id, "row", &self.title, !self.disabled);
         let disabled = self.disabled;
         let press = (!disabled).then(|| self.on_press.clone()).flatten();
@@ -171,6 +191,9 @@ impl Component for Row {
         let mut text = rect().width(Size::flex(1.)).spacing(1.).child(line(&t, self.title.clone(), font::BODY, ink).font_weight(if self.selected { FontWeight::SEMI_BOLD } else { FontWeight::NORMAL }));
         if let Some(d) = &self.detail {
             text = text.child(caption(&t, d.clone()));
+        }
+        if let Some(b) = &self.body {
+            text = text.child(b.clone());
         }
         r = r.child(text).content(Content::flex());
         if let Some(tr) = &self.trailing {

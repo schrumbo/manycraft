@@ -319,9 +319,35 @@ pub(super) fn copy_servers(template: &Path, dir: &Path, siblings: &[PathBuf], ad
     net::write_atomic(&dest, &bytes)
 }
 
+/// Without a server list `template`, the newest list among the game folders `games` becomes it, and every other list that
+/// differs is first kept next to itself as `servers.dat.old-N`. Call it inside [`with_templates`].
+pub(super) fn adopt_servers(template: &Path, games: &[PathBuf]) -> Result<()> {
+    if fs::symlink_metadata(template).is_ok() {
+        return Ok(());
+    }
+    let Some((last, rest)) = games.split_last() else { return Ok(()) };
+    let Some(bytes) = adopt(last, rest, SERVERS_FILE)? else { return Ok(()) };
+    net::write_atomic(template, &bytes)
+}
+
+/// The newest server list among the game folders `games`, the one [`adopt_servers`] would make the template.
+pub(super) fn newest_servers(games: &[PathBuf]) -> Option<Vec<u8>> {
+    let (last, rest) = games.split_last()?;
+    let files = lists(last, rest, SERVERS_FILE);
+    fs::read(newest(&files)?).ok()
+}
+
+fn lists(dir: &Path, siblings: &[PathBuf], name: &str) -> Vec<PathBuf> {
+    siblings.iter().map(PathBuf::as_path).chain([dir]).map(|d| d.join(name)).filter(|p| p.is_file()).collect()
+}
+
+fn newest(files: &[PathBuf]) -> Option<&PathBuf> {
+    files.iter().max_by_key(|p| fs::metadata(p).and_then(|m| m.modified()).ok())
+}
+
 fn adopt(dir: &Path, siblings: &[PathBuf], name: &str) -> Result<Option<Vec<u8>>> {
-    let files: Vec<PathBuf> = siblings.iter().map(PathBuf::as_path).chain([dir]).map(|d| d.join(name)).filter(|p| p.is_file()).collect();
-    let Some(newest) = files.iter().max_by_key(|p| fs::metadata(p).and_then(|m| m.modified()).ok()) else { return Ok(None) };
+    let files = lists(dir, siblings, name);
+    let Some(newest) = newest(&files) else { return Ok(None) };
     let bytes = fs::read(newest).with_context(|| format!("cannot read {}", newest.display()))?;
     for file in &files {
         if fs::read(file).is_ok_and(|b| b != bytes) {

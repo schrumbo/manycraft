@@ -612,6 +612,8 @@ impl Store {
                 }
                 if focused {
                     native::in_front();
+                    let mut regained = self.ui.regained;
+                    regained.set(Some(std::time::Instant::now()));
                     self.unstow_quietly();
                     if cfg!(target_os = "windows") && self.model.peek().playing.is_some() {
                         self.dispatch(Event::ShowGrid);
