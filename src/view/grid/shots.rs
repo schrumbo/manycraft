@@ -16,11 +16,11 @@ use crate::view::instance::shots_parts::Same;
 use crate::view::instance::shots_thumbs::{Held, Source};
 use crate::view::instance::shots_view::{Picture, Viewer, files};
 use crate::view::kit::sheet::{self, Card, Primary};
-use crate::view::kit::text::{heading, secondary};
+use crate::view::kit::text::{heading, para};
 use crate::view::kit::{off_ui, toast, use_theme};
 use crate::view::native;
 use crate::view::store::{Store, use_preview, use_store};
-use crate::view::theme::{frame, space};
+use crate::view::theme::{font, frame, space};
 use crate::view::ui::Page;
 
 const ABOVE: &str = "_above";
@@ -34,12 +34,22 @@ thread_local! {
 
 /// Opens the screenshots of game `key` in a sheet.
 pub fn open(store: Store, key: &str) {
-    sheet::open(store.ui, Gallery { key: key.to_owned(), first: None });
+    sheet::open(store.ui, Gallery { key: key.to_owned(), first: None, back: false });
 }
 
-/// Opens the screenshots of game `key` in a sheet, at the `moment`-th newest view from the eyes.
-pub fn open_at(store: Store, key: &str, moment: usize) {
-    sheet::open(store.ui, Gallery { key: key.to_owned(), first: Some(moment) });
+/// Opens the screenshots of connection-only game `key` from its dialog, at the `moment`-th newest view from the eyes, or at
+/// the newest without one. Esc and Fertig lead back to the dialog.
+pub fn open_from_dialog(store: Store, key: &str, moment: Option<usize>) {
+    sheet::open(store.ui, Gallery { key: key.to_owned(), first: moment, back: true });
+}
+
+/// Leaves the screenshots sheet of game `key`: back to its dialog when it came from there, else closes.
+fn leave(store: Store, key: &str, back: bool) {
+    if back {
+        crate::view::sheets::screen::open(store, key);
+    } else {
+        sheet::close(store.ui);
+    }
 }
 
 /// The game whose screenshots the palette opens: the one selected that runs without a window.
@@ -176,6 +186,7 @@ impl List {
 struct Gallery {
     key: String,
     first: Option<usize>,
+    back: bool,
 }
 
 impl Component for Gallery {
@@ -183,7 +194,7 @@ impl Component for Gallery {
         let store = use_store();
         let key = self.key.clone();
         let held = use_hook(move || store.model.peek().games.get(&key).is_some_and(|g| g.connection));
-        if held { Album { key: self.key.clone(), first: self.first }.into_element() } else { Files { key: self.key.clone() }.into_element() }
+        if held { Album { key: self.key.clone(), first: self.first, back: self.back }.into_element() } else { Files { key: self.key.clone() }.into_element() }
     }
 }
 
@@ -191,6 +202,7 @@ impl Component for Gallery {
 struct Album {
     key: String,
     first: Option<usize>,
+    back: bool,
 }
 
 impl Component for Album {
@@ -198,6 +210,7 @@ impl Component for Album {
         let t = use_theme();
         let store = use_store();
         let first = self.first;
+        let back = self.back;
         let key = self.key.clone();
         let mut current = use_state(move || {
             let m = store.model.peek();
@@ -214,19 +227,22 @@ impl Component for Album {
         let count = shown.0.len();
         let at = current.read().as_ref().and_then(|s| shown.0.iter().position(|p| &p.source == s)).unwrap_or(0);
         let heading_text = if name.is_empty() { tr("Screenshots") } else { trf("Screenshots von %@", &[&name]) };
-        let width = (w - space::L * 2.).clamp(frame::SHEET_NARROW, WIDTH_MAX);
+        let width = if count == 0 { frame::SHEET_NARROW } else { (w - space::L * 2.).clamp(frame::SHEET_NARROW, WIDTH_MAX) };
         let height = (h - frame::SHEET_TOP - space::L - CARD_CHROME).max(HEIGHT_MIN);
-        let ui = store.ui;
-        let done = Primary { label: tr("Fertig"), disabled: None, danger: false, busy: false, run: EventHandler::new(move |_| sheet::close(ui)) };
+        let door = self.key.clone();
+        let done = Primary { label: tr("Fertig"), disabled: None, danger: false, busy: false, run: EventHandler::new({
+            let door = door.clone();
+            move |_| leave(store, &door, back)
+        }) };
         let body = if count == 0 {
             SHOWN.with_borrow_mut(|s| *s = None);
             rect()
                 .width(Size::fill())
-                .height(Size::px(HEIGHT_MIN))
-                .center()
+                .padding((space::L, 0.))
+                .cross_align(Alignment::Center)
                 .spacing(space::S)
                 .child(heading(&t, tr("Noch kein Screenshot")))
-                .child(rect().max_width(Size::px(frame::WELCOME)).child(secondary(&t, tr("Der erste entsteht von selbst, sobald der Account in einer Welt ist. Im Dialog des Kontos nimmt „Bild machen“ sofort einen auf.")).text_align(TextAlign::Center)))
+                .child(para(&t, tr("Der erste entsteht von selbst, sobald der Account in einer Welt ist. Im Dialog des Kontos nimmt „Bild machen“ sofort einen auf."), font::CALLOUT, t.text2).text_align(TextAlign::Center))
                 .into_element()
         } else {
             let above = at % 2 == 1;
@@ -254,7 +270,10 @@ impl Component for Album {
                         let next = (at as isize).saturating_add(by).clamp(0, step.0.len() as isize - 1) as usize;
                         current.set(step.0.get(next).map(|p| p.source.clone()));
                     }),
-                    on_close: EventHandler::new(move |_| sheet::close(ui)),
+                    on_close: EventHandler::new({
+                        let door = door.clone();
+                        move |_| leave(store, &door, back)
+                    }),
                     on_copy: EventHandler::new(move |_| copy_image(store, copying, picked.clone().map(|(s, _)| s))),
                     on_save: Some(save_png_of),
                     on_reveal: None,
@@ -263,7 +282,13 @@ impl Component for Album {
                 })
                 .into_element()
         };
-        Card::new("shots", heading_text).message(tr("Bleiben nur, solange Manycraft läuft.")).body(body).secondary(done).secondary_id("shots.done").width(width)
+        Card::new("shots", heading_text)
+            .message(tr("Bleiben nur, solange Manycraft läuft."))
+            .body(body)
+            .secondary(done)
+            .secondary_id("shots.done")
+            .width(width)
+            .on_escape(move |()| leave(store, &door, back))
     }
 }
 
@@ -317,13 +342,14 @@ impl Component for Files {
         let at = current.read().as_ref().and_then(|p| shown.shots.0.iter().position(|s| &s.path == p)).unwrap_or(0);
         let name = place.as_ref().map(|p| p.name.clone()).unwrap_or_default();
         let heading = if name.is_empty() { tr("Screenshots") } else { trf("Screenshots von %@", &[&name]) };
-        let width = (w - space::L * 2.).clamp(frame::SHEET_NARROW, WIDTH_MAX);
+        let empty = !shown.loaded || count == 0;
+        let width = if empty { frame::SHEET_NARROW } else { (w - space::L * 2.).clamp(frame::SHEET_NARROW, WIDTH_MAX) };
         let height = (h - frame::SHEET_TOP - space::L - CARD_CHROME).max(HEIGHT_MIN);
         let ui = store.ui;
         let done = Primary { label: tr("Fertig"), disabled: None, danger: false, busy: false, run: EventHandler::new(move |_| sheet::close(ui)) };
-        let body = if !shown.loaded || count == 0 {
+        let body = if empty {
             let text = if shown.loaded { tr("Noch keine Screenshots. Doppelklick auf die Kachel nimmt einen auf.") } else { tr("Screenshots werden gesucht …") };
-            rect().width(Size::fill()).height(Size::px(HEIGHT_MIN)).center().child(crate::view::kit::text::secondary(&t, text)).into_element()
+            rect().width(Size::fill()).padding((space::L, 0.)).cross_align(Alignment::Center).child(para(&t, text, font::CALLOUT, t.text2).text_align(TextAlign::Center)).into_element()
         } else {
             let who = match shown.shots.0.get(at) {
                 Some(s) if is_above(&s.path) => trf("%@ · von oben", &[&name]),

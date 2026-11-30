@@ -60,7 +60,7 @@ impl Component for Pictures {
             Some((png, taken)) => {
                 let open = {
                     let key = key.clone();
-                    move || crate::view::grid::shots::open_at(store, &key, 0)
+                    move || crate::view::grid::shots::open_from_dialog(store, &key, Some(0))
                 };
                 column = column.child(Shot { source: Held(Arc::clone(png)), stamp: *taken, width: self.width, height: None, label: tr("Neuestes Bild ansehen"), on_open: EventHandler::new(move |()| open()) }.into_element());
             }
@@ -85,7 +85,7 @@ impl Component for Pictures {
             for (i, (png, taken)) in moments.iter().enumerate() {
                 let key = key.clone();
                 let label = trf("Bild von %@ ansehen", &[&time_of(*taken)]);
-                strip = strip.child(Shot { source: Held(Arc::clone(png)), stamp: *taken, width: STRIP_W, height: Some(STRIP_W / WIDE), label, on_open: EventHandler::new(move |()| crate::view::grid::shots::open_at(store, &key, i)) }.into_element());
+                strip = strip.child(Shot { source: Held(Arc::clone(png)), stamp: *taken, width: STRIP_W, height: Some(STRIP_W / WIDE), label, on_open: EventHandler::new(move |()| crate::view::grid::shots::open_from_dialog(store, &key, Some(i))) }.into_element());
             }
             column = column.child(strip);
         }
