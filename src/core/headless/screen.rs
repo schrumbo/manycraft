@@ -438,10 +438,6 @@ mod tests {
         i32::try_from(ITEMS.iter().position(|(id, ..)| *id == name).unwrap()).unwrap()
     }
 
-    fn plain(o: &mut Out, id: i32) {
-        o.varint(1).varint(id).varint(0).varint(0);
-    }
-
     fn map(o: &mut Out, map: i32) {
         o.varint(1).varint(item("filled_map")).varint(1).varint(0).varint(component::MAP_ID).varint(map);
     }

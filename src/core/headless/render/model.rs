@@ -389,8 +389,8 @@ fn rewind(pos: &mut [[f32; 3]; 4], uv: &mut [[f32; 2]; 4], facing: Dir) {
         }
     }
     let want = facing.corners(lo, hi);
-    for k in 0..4 {
-        if let Some(found) = (k..4).find(|&i| pos[i] == want[k]) {
+    for (k, w) in want.iter().enumerate() {
+        if let Some(found) = (k..4).find(|&i| pos[i] == *w) {
             pos.swap(k, found);
             uv.swap(k, found);
         }

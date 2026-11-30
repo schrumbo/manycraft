@@ -3,12 +3,12 @@
 use freya::prelude::*;
 
 use crate::core::i18n::tr;
-use crate::core::settings::HOTKEYS;
+use crate::core::settings::{HOTKEYS, chord_keys};
 use crate::view::commands::{Command, Shortcut};
 use crate::view::kit::sheet::{self, Card, Primary};
 use crate::view::kit::text::{caption, line};
 use crate::view::kit::use_theme;
-use crate::view::settings::{chord_keys, keycap};
+use crate::view::settings::keycap;
 use crate::view::store::use_store;
 use crate::view::theme::{Theme, control, font, frame, space};
 use crate::view::ui::Ui;

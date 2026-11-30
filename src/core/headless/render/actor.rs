@@ -519,8 +519,8 @@ fn display<'a>(painter: &mut Painter, assets: &Assets, e: &'a Entity, lightmap: 
     let at = Affine::at(rel).rotate_y((-yaw).to_radians()).rotate_x(pitch.to_radians()).translate(translation).quat(common.left_rotation).scale(scale).quat(common.right_rotation);
     match kind {
         DisplayKind::Block { state } => {
-            let Some(state) = super::block::decode(*state) else { return None };
-            let Some(blockstate) = super::model::Source::blockstate(assets, state.name) else { return None };
+            let state = super::block::decode(*state)?;
+            let blockstate = super::model::Source::blockstate(assets, state.name)?;
             for variant in super::model::variants(blockstate, &state, 0) {
                 block_model(painter, assets, &variant, &at, light);
             }

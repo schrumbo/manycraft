@@ -31,7 +31,9 @@ const MAX_DECODED: u64 = 256 << 20;
 const MAX_VECTOR: usize = 2 << 20;
 const MAX_ICON: u64 = 4 << 20;
 
-static HASHES: LazyLock<Mutex<HashMap<PathBuf, (u64, SystemTime, String)>>> = LazyLock::new(Mutex::default);
+type Hashed = (u64, SystemTime, String);
+
+static HASHES: LazyLock<Mutex<HashMap<PathBuf, Hashed>>> = LazyLock::new(Mutex::default);
 
 /// A source of projects: search, project pages, versions, files and lookups by hash.
 pub trait Catalog: Sync {
@@ -636,8 +638,7 @@ fn rasterize(bytes: &[u8]) -> Result<(Vec<u8>, u32)> {
     if bytes.len() > MAX_VECTOR {
         bail!("vector picture is too large");
     }
-    let mut options = Options::default();
-    options.fontdb = fonts();
+    let mut options = Options { fontdb: fonts(), ..Options::default() };
     options.image_href_resolver.resolve_string = Box::new(|_, _| None);
     let tree = Tree::from_data(bytes, &options).context("not a supported picture")?;
     let (w, h) = (tree.size().width(), tree.size().height());

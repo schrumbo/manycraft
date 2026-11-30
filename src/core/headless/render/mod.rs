@@ -32,9 +32,13 @@ mod states;
 use serde_json::Value;
 
 pub use self::assets::{Assets, layered, shared};
-pub use self::environment::{Cardinal, Environment, Skybox};
+pub use self::environment::Environment;
+#[cfg(test)]
+pub use self::environment::{Cardinal, Skybox};
 pub use self::skins::texture_hash;
-pub use self::entity::{Data, Display, DisplayKind, Entities, Entity, Hand, Item, MapPicture, Nobody, Pick, Pose, Profile, Skin, Text, slot};
+pub use self::entity::{Data, Display, DisplayKind, Entities, Entity, Hand, Item, MapPicture, Pick, Pose, Profile, Skin, Text};
+#[cfg(test)]
+pub use self::entity::{Nobody, slot};
 use self::hud::Parts;
 use self::light::Lightmap;
 use self::raster::{Fog, Later, Target};

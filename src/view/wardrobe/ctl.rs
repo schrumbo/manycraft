@@ -236,10 +236,7 @@ impl Ctl {
                 return;
             };
             let (arrived, error) = match done {
-                Ok(checked) => match Desk::settle(Desk::enqueue(move || store(checked))).await {
-                    Some(stored) => stored,
-                    None => (Vec::new(), None),
-                },
+                Ok(checked) => Desk::settle(Desk::enqueue(move || store(checked))).await.unwrap_or_default(),
                 Err(e) => (Vec::new(), Some(e)),
             };
             adds.soft(|a| a.retain(|(i, _)| *i != n));

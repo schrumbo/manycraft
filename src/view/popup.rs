@@ -39,7 +39,6 @@ pub enum Dot {
 /// One connection-only account that runs.
 #[derive(Clone)]
 pub struct Row {
-    pub account: Uuid,
     pub name: String,
     pub color: u8,
     pub line: String,
@@ -61,7 +60,7 @@ pub fn roster(m: &Model, faces: &std::collections::HashMap<Uuid, ImageHandle>) -
                 _ => Dot::Waiting,
             };
             let line = g.phase.server().filter(|s| !s.is_empty()).map_or_else(|| status(g, None), str::to_owned);
-            Row { account: g.account_id, name: g.name.clone(), color: m.account(g.account_id).and_then(|a| a.color).unwrap_or(0), line, dot, face: faces.get(&g.account_id).cloned() }
+            Row { name: g.name.clone(), color: m.account(g.account_id).and_then(|a| a.color).unwrap_or(0), line, dot, face: faces.get(&g.account_id).cloned() }
         })
         .collect();
     rows.sort_by_key(|r| (std::cmp::Reverse(r.dot), r.name.to_lowercase()));

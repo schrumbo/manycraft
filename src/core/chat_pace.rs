@@ -60,10 +60,12 @@ impl<T> Queue<T> {
         self.lines.push_back(line);
     }
 
+    #[cfg(test)]
     pub fn len(&self) -> usize {
         self.lines.len()
     }
 
+    #[cfg(test)]
     pub fn is_empty(&self) -> bool {
         self.lines.is_empty()
     }

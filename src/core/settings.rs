@@ -433,8 +433,7 @@ mod tests {
         assert!(!Settings::default().all_versions);
         std::fs::write(dir.path().join(FILE), r#"{"merged_chat":false}"#).unwrap();
         assert!(!load_from(dir.path()).unwrap().all_versions);
-        let mut s = Settings::default();
-        s.all_versions = true;
+        let s = Settings { all_versions: true, ..Settings::default() };
         save_to(dir.path(), &s).unwrap();
         assert!(load_from(dir.path()).unwrap().all_versions);
     }
@@ -452,8 +451,7 @@ mod tests {
     #[test]
     fn a_damaged_file_comes_back_from_the_previous_save() {
         let dir = tempfile::tempdir().unwrap();
-        let mut first = Settings::default();
-        first.merged_chat = false;
+        let first = Settings { merged_chat: false, ..Settings::default() };
         save_to(dir.path(), &first).unwrap();
         save_to(dir.path(), &Settings::default()).unwrap();
         std::fs::write(dir.path().join(FILE), b"{ hand edited").unwrap();
@@ -475,9 +473,7 @@ mod tests {
         std::fs::write(dir.path().join(FILE), r#"{"merged_chat":false}"#).unwrap();
         let s = load_from(dir.path()).unwrap();
         assert_eq!((s.game.clone(), s.language.clone()), (Game::default(), None));
-        let mut s = Settings::default();
-        s.game = Game { memory_mb: 6144, memory_min_mb: Some(1024), java: Some(PathBuf::from("java")), window: Some(WindowSize { width: 1280, height: 720 }), fullscreen: true, gpu: Some(Gpu::HighPerformance) };
-        s.language = Some("en".into());
+        let s = Settings { game: Game { memory_mb: 6144, memory_min_mb: Some(1024), java: Some(PathBuf::from("java")), window: Some(WindowSize { width: 1280, height: 720 }), fullscreen: true, gpu: Some(Gpu::HighPerformance) }, language: Some("en".into()), ..Settings::default() };
         save_to(dir.path(), &s).unwrap();
         assert_eq!(load_from(dir.path()).unwrap(), s);
         std::fs::write(dir.path().join(FILE), r#"{"game":{"memory_mb":0,"window":{"width":0,"height":5}},"language":"fr"}"#).unwrap();

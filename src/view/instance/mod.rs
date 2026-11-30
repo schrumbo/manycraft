@@ -451,18 +451,6 @@ fn tab_body(t: &super::theme::Theme, store: Store, tab: Tab, f: Facts) -> Elemen
     }
 }
 
-fn moving(t: &super::theme::Theme, tab: Tab) -> Element {
-    rect()
-        .width(Size::fill())
-        .height(Size::fill())
-        .center()
-        .spacing(space::M)
-        .child(icon(t, tab.glyph(), iconsize::HERO, t.text3))
-        .child(heading(t, tab.label()))
-        .child(secondary(t, tr("Dieser Bereich zieht als Nächstes in die neue Oberfläche um.")))
-        .into_element()
-}
-
 fn gone(t: &super::theme::Theme, store: Store, loaded: bool) -> impl IntoElement {
     let mut ui = store.ui;
     if !loaded {

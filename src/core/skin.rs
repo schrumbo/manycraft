@@ -125,7 +125,7 @@ fn client_jar() -> Option<ZipArchive<File>> {
             Some((jar.metadata().ok()?.modified().ok()?, jar))
         })
         .collect();
-    jars.sort_by(|a, b| b.0.cmp(&a.0));
+    jars.sort_by_key(|j| std::cmp::Reverse(j.0));
     jars.into_iter().find_map(|(_, jar)| {
         let mut zip = ZipArchive::new(File::open(jar).ok()?).ok()?;
         let found = zip.by_name(PROBE).is_ok();

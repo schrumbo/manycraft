@@ -23,6 +23,8 @@ use crate::view::store::use_store;
 use crate::view::theme::{Theme, font, space};
 use crate::view::ui::Ui;
 
+type RowRanges = Same<Vec<(usize, Range<usize>)>>;
+
 const MONO_ADVANCE: f32 = 0.62;
 const SETTLE: Duration = Duration::from_millis(150);
 const MULTI_CLICK: Duration = Duration::from_millis(400);
@@ -116,7 +118,7 @@ impl Holders {
 struct Rows {
     theme: Rc<Theme>,
     lines: Same<Vec<Line>>,
-    rows: Option<Same<Vec<(usize, Range<usize>)>>>,
+    rows: Option<RowRanges>,
     version: u64,
     hits: Hits,
     current: Option<usize>,
@@ -182,7 +184,7 @@ pub(super) fn copy_selection(ui: Ui, lines: &[Line], sel: &Selection) {
 #[derive(Clone)]
 struct Probe {
     lines: Same<Vec<Line>>,
-    rows: Option<Same<Vec<(usize, Range<usize>)>>>,
+    rows: Option<RowRanges>,
     holders: Holders,
     area: Rc<Cell<[f32; 4]>>,
     controller: ScrollController,

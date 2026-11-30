@@ -920,7 +920,6 @@ pub fn prune(store: Store, keys: &HashSet<String>) {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Want {
     AddAccount,
-    AddMicrosoft,
     /// Signs these Microsoft accounts in again, one after another.
     SignInAgain(Vec<uuid::Uuid>),
     /// Signs in the Microsoft accounts of these names, one after another, as Prism listed them.
@@ -949,8 +948,6 @@ pub enum Want {
     DismissNews,
     Import,
     FindModpacks,
-    /// Imports the pack or Prism export at this path at once.
-    ImportFile(std::path::PathBuf),
 }
 
 /// Who answers wants: whether it takes one, and what it does with it.

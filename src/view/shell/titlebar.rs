@@ -248,7 +248,7 @@ impl Component for Crumbs {
         let mut hovered = use_state(|| false);
         let mut zone = frame::use_zone(if self.crumb.to.is_some() && !self.last { Zone::Control } else { Zone::Bar });
         let c = &self.crumb;
-        let ink = if self.last { t.text1 } else if *hovered.read() && c.to.is_some() { t.text1 } else { t.text2 };
+        let ink = if self.last || (*hovered.read() && c.to.is_some()) { t.text1 } else { t.text2 };
         let weight = if self.last { FontWeight::SEMI_BOLD } else { FontWeight::NORMAL };
         let text = line(&t, c.label.clone(), font::BODY, ink).font_weight(weight).max_lines(1).text_overflow(TextOverflow::Ellipsis);
         let Some(to) = c.to.clone().filter(|_| !self.last) else {

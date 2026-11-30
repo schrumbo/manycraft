@@ -26,7 +26,6 @@ use crate::view::theme::{Theme, faces, font, frame, space};
 
 const MAX_VERSIONS: usize = 60;
 const GAME_VERSIONS_SHOWN: usize = 4;
-const SKELETON_LINES: usize = 4;
 const VERSION_STEP: f32 = frame::VERSION_ROW + frame::HAIRLINE;
 const ACTION_LABEL_CHARS: usize = 28;
 

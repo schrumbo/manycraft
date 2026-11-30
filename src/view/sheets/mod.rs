@@ -22,7 +22,7 @@ pub fn answer() {
 }
 
 fn takes(want: &Want) -> bool {
-    matches!(want, Want::AddAccount | Want::AddMicrosoft | Want::SignInAgain(_) | Want::SignInNames(_) | Want::ChangeSkin(_) | Want::OpenTrash | Want::Import | Want::ImportFile(_) | Want::NewInstance | Want::EditMods(_) | Want::AddMods(_) | Want::FindModpacks | Want::RenameInstance(_) | Want::CloneInstance(_) | Want::CreateShortcut(_) | Want::ExportInstance(_) | Want::ExportBatch(_) | Want::UpdateLoader(_) | Want::ResetInstance(_) | Want::DeleteInstance(_) | Want::NewBatch | Want::NewBatchFor(_) | Want::EditBatch(_) | Want::DeleteBatch(_) | Want::FetchUpdate | Want::CancelUpdate | Want::RestartToUpdate | Want::DismissNews)
+    matches!(want, Want::AddAccount | Want::SignInAgain(_) | Want::SignInNames(_) | Want::ChangeSkin(_) | Want::OpenTrash | Want::Import | Want::NewInstance | Want::EditMods(_) | Want::AddMods(_) | Want::FindModpacks | Want::RenameInstance(_) | Want::CloneInstance(_) | Want::CreateShortcut(_) | Want::ExportInstance(_) | Want::ExportBatch(_) | Want::UpdateLoader(_) | Want::ResetInstance(_) | Want::DeleteInstance(_) | Want::NewBatch | Want::NewBatchFor(_) | Want::EditBatch(_) | Want::DeleteBatch(_) | Want::FetchUpdate | Want::CancelUpdate | Want::RestartToUpdate | Want::DismissNews)
 }
 
 fn run(store: Store, want: Want) {
@@ -31,13 +31,11 @@ fn run(store: Store, want: Want) {
     }
     match want {
         Want::AddAccount => account::open(store, account::Start::Choose),
-        Want::AddMicrosoft => account::open(store, account::Start::Microsoft),
         Want::SignInAgain(ids) => account::open(store, account::Start::Again(ids)),
         Want::SignInNames(names) => account::open(store, account::Start::Names(names)),
         Want::ChangeSkin(id) => crate::view::wardrobe::show(store, id),
         Want::OpenTrash => trash::open(store),
         Want::Import => import::open(store),
-        Want::ImportFile(path) => import::open_file(store, path),
         Want::NewInstance => instance::create(store),
         Want::EditMods(id) => instance::mods(store, id),
         Want::AddMods(id) => browser::add_mods(store, id),
@@ -63,7 +61,6 @@ fn run(store: Store, want: Want) {
         Want::CancelUpdate => crate::view::updates::cancel(store),
         Want::RestartToUpdate => updates::restart(store),
         Want::DismissNews => crate::view::updates::dismiss_news(store),
-        _ => {}
     }
 }
 

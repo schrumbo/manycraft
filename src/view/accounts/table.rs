@@ -110,7 +110,7 @@ impl Component for HeaderCell {
         let spot = use_spot(&format!("accounts.sort.{column:?}").to_lowercase(), "button", &label, true);
         let (by, up) = *sort.read();
         let on = by == column;
-        let ink = if on { t.text1 } else if *hovered.read() { t.text1 } else { t.text2 };
+        let ink = if on || *hovered.read() { t.text1 } else { t.text2 };
         let mut cell = rect()
             .a11y_id(a11y)
             .a11y_focusable(true)

@@ -152,7 +152,9 @@ fn jump(ctx: Ctx, by: isize) {
     }
 }
 
-fn read_log(path: &Path) -> anyhow::Result<(Vec<Line>, bool, usize, u64, Option<SystemTime>)> {
+type Read = (Vec<Line>, bool, usize, u64, Option<SystemTime>);
+
+fn read_log(path: &Path) -> anyhow::Result<Read> {
     let gz = path.extension().is_some_and(|x| x.eq_ignore_ascii_case("gz"));
     let born = logs::born(path);
     let (text, offset) = if gz { (logs::read(path)?, 0) } else { logs::read_from(path, 0).map(|(_, text, next)| (text, next))? };

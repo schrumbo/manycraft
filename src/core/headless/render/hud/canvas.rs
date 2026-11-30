@@ -87,9 +87,9 @@ impl<'a> Canvas<'a> {
                 for dy in y0.max(0)..(y0 + s).min(ih) {
                     for dx in x0.max(0)..(x0 + s).min(iw) {
                         let dst = self.image.get_pixel_mut(dx as u32, dy as u32);
-                        for c in 0..3 {
-                            let (a, b) = (f32::from(px[c]) / 255.0, f32::from(dst.0[c]) / 255.0);
-                            dst.0[c] = ((a * (1.0 - b) + b * (1.0 - a)).clamp(0.0, 1.0) * 255.0).round() as u8;
+                        for (d, p) in dst.0.iter_mut().zip(px.iter()).take(3) {
+                            let (a, b) = (f32::from(*p) / 255.0, f32::from(*d) / 255.0);
+                            *d = ((a * (1.0 - b) + b * (1.0 - a)).clamp(0.0, 1.0) * 255.0).round() as u8;
                         }
                     }
                 }

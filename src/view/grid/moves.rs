@@ -16,6 +16,8 @@ use crate::view::kit::menu::{self, Item, Menu};
 use crate::view::kit::toast;
 use crate::view::store::Store;
 
+type Moved = (Vec<Uuid>, Vec<(String, Vec<(Uuid, usize)>)>);
+
 /// The accounts of `keys` grouped by the batch they play in, in the order of `keys`.
 fn groups(store: Store, keys: &[String]) -> Vec<(String, Vec<Uuid>)> {
     let m = store.model.peek();
@@ -112,7 +114,7 @@ pub fn move_to(store: Store, to: String, keys: Vec<String>) {
             }
         }
         Ok((added, left))
-    }, move |result: anyhow::Result<(Vec<Uuid>, Vec<(String, Vec<(Uuid, usize)>)>)>| {
+    }, move |result: anyhow::Result<Moved>| {
         store.reload(true);
         let (added, left) = match result {
             Ok(done) => done,

@@ -353,7 +353,8 @@ mod tests {
         };
         let off = Parts { chat: false, hotbar: false, hand: false, crosshair: false, stats: false, experience: false, bosses: false, sidebar: false, titles: false, vignette: false };
         assert!(drawn(off) == blank, "nothing is drawn with every part off");
-        let only: [(&str, fn(&mut Parts)); 7] = [
+        type Only = (&'static str, fn(&mut Parts));
+        let only: [Only; 7] = [
             ("chat", |p| p.chat = true),
             ("hotbar", |p| p.hotbar = true),
             ("crosshair", |p| p.crosshair = true),

@@ -350,8 +350,8 @@ pub fn blend(dst: &mut Rgba<u8>, src: [u8; 4]) {
     if out == 0 {
         return;
     }
-    for c in 0..3 {
-        dst.0[c] = ((u32::from(src[c]) * a * 255 + u32::from(dst.0[c]) * below + out / 2) / out) as u8;
+    for (d, s) in dst.0.iter_mut().zip(src).take(3) {
+        *d = ((u32::from(s) * a * 255 + u32::from(*d) * below + out / 2) / out) as u8;
     }
     dst.0[3] = ((out + 127) / 255).min(255) as u8;
 }

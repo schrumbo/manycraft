@@ -64,11 +64,14 @@ impl Report {
     }
 }
 
+/// Accounts, batches and instances as read from disk, or why they could not be read.
+pub type Saved = Result<(Vec<Account>, Vec<Batch>, Vec<Instance>), String>;
+
 /// Accounts, batches and instances as read from disk.
 #[derive(Debug)]
 pub struct Loaded {
     /// The data, or why it could not be read.
-    pub data: Result<(Vec<Account>, Vec<Batch>, Vec<Instance>), String>,
+    pub data: Saved,
     /// Saved event logs by game key.
     pub logs: Vec<(String, Log)>,
     /// What moving old data failed at.

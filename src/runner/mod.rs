@@ -18,7 +18,7 @@ use crate::app::effect::Effect;
 use crate::app::event::{Loaded, Report};
 use crate::app::reduce::Env;
 use crate::core::game_window;
-use crate::core::account::{self, Account};
+use crate::core::account;
 use crate::core::batch::{self, Batch};
 use crate::core::fleet::{self as fleet_mod, Adoption};
 use crate::core::history;
@@ -316,7 +316,7 @@ impl Runtime {
 
 /// The saved data as read from disk, ready to become a [`Loaded`] on the UI thread.
 pub struct Data {
-    pub data: Result<(Vec<Account>, Vec<Batch>, Vec<Instance>), String>,
+    pub data: crate::app::event::Saved,
     pub logs: Vec<(String, history::Log)>,
     pub problems: Vec<String>,
     pub recovered: Option<String>,

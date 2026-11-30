@@ -13,7 +13,9 @@ use crate::core::skin_change::{Applied, Cape, Model, SkinError, Wardrobe};
 const DELAY: Duration = Duration::from_millis(450);
 const SLOW: Duration = Duration::from_secs(4);
 const SKIN: &str = "ca11ed";
-const CAPES: [(&str, &str, &str, [u8; 3], [u8; 3]); 3] = [
+type CapeRow = (&'static str, &'static str, &'static str, [u8; 3], [u8; 3]);
+
+const CAPES: [CapeRow; 3] = [
     ("canned-migrator", "Migrator", "ca0001", [0x6b, 0x3f, 0x1f], [0xd9, 0xa4, 0x41]),
     ("canned-pan", "Pan", "ca0002", [0x2f, 0x7d, 0x3a], [0xf2, 0xe2, 0x9a]),
     ("canned-common", "Common", "ca0003", [0x3a, 0x4c, 0x8c], [0xe0, 0xe0, 0xe0]),

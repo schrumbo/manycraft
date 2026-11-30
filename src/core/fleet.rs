@@ -3193,7 +3193,8 @@ mod tests {
 
     #[test]
     fn child_processes_report_exit_and_can_be_killed() {
-        let (quick, long): ((&str, &[&str]), (&str, &[&str])) =
+        type Cmd = (&'static str, &'static [&'static str]);
+        let (quick, long): (Cmd, Cmd) =
             if cfg!(windows) { (("cmd", &["/C", "exit 7"]), ("ping", &["-n", "30", "127.0.0.1"])) } else { (("sh", &["-c", "exit 7"]), ("sleep", &["30"])) };
         let mut done = Command::new(quick.0).args(quick.1).stdout(Stdio::null()).spawn().unwrap();
         assert_eq!(Process::wait(&mut done).unwrap(), Some(7));

@@ -133,7 +133,7 @@ fn prune(dir: &Path, max_packs: usize, max_bytes: u64) {
             Some((meta.modified().unwrap_or(SystemTime::UNIX_EPOCH), meta.len(), e.path(), hash))
         })
         .collect();
-    packs.sort_by(|a, b| b.0.cmp(&a.0));
+    packs.sort_by_key(|p| std::cmp::Reverse(p.0));
     let used = locked(&USED);
     let held: HashSet<&String> = used.iter().flat_map(|m| m.keys()).collect();
     let (mut count, mut bytes) = (0usize, 0u64);

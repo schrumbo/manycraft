@@ -222,11 +222,6 @@ pub fn key(store: Store, e: &KeyboardEventData) -> bool {
     true
 }
 
-/// Whether the grid of all still greets with the welcome card, the one call to action of a first run.
-pub fn greeting(m: &Model) -> bool {
-    welcome::due(m)
-}
-
 /// Where the cursor sits in the scrolled content: its top and bottom, the view's height and how far it can scroll.
 type Reveal = Rc<RefCell<Option<(f32, f32, f32, f32)>>>;
 

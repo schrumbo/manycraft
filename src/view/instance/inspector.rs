@@ -54,10 +54,6 @@ fn status_line(t: &Theme, color: Color, text: String) -> impl IntoElement {
     rect().horizontal().cross_align(Alignment::Center).spacing(space::XS + space::XXS).child(dot(color)).child(line(t, text, font::CALLOUT, t.text2).max_lines(1).text_overflow(TextOverflow::Ellipsis))
 }
 
-fn status_row(t: &Theme, color: Color, text: String) -> Element {
-    rect().child(status_line(t, color, text)).into_element()
-}
-
 fn batch_links(t: &Theme, batches: &[(String, String)]) -> Option<Element> {
     if batches.is_empty() {
         return None;

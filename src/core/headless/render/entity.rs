@@ -27,8 +27,10 @@ pub struct MapPicture {
 }
 
 /// No entities and no hand.
+#[cfg(test)]
 pub struct Nobody;
 
+#[cfg(test)]
 impl Entities for Nobody {
     fn entities(&self) -> &[Entity] {
         &[]

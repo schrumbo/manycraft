@@ -153,8 +153,6 @@ pub mod frame {
     pub const MENU_ROW: f32 = 28.;
     /// Rows a long menu shows before it scrolls.
     pub const MENU_ROWS: usize = 12;
-    /// The widest the content of an instance tab grows. Pages draw in [`crate::view::kit::page`] instead, which has no such cap.
-    pub const CONTENT_MAX: f32 = 760.;
     /// The space around the content of a page, on every side.
     pub const GUTTER: f32 = super::space::XL;
     /// The space between the blocks of a page.
@@ -404,16 +402,6 @@ impl Theme {
     /// The theme `id` of `library`, or the default theme, in the given appearance; `None` only when no theme parses.
     pub fn load(library: &Library, id: Option<&str>, dark: bool) -> Option<Self> {
         library.chosen(id).map(|source| Self::new(source, dark))
-    }
-
-    /// The font chain for body text: the theme's own font first.
-    pub fn body(&self) -> Vec<String> {
-        self.font.iter().cloned().chain(faces::BODY.iter().map(|f| (*f).to_string())).collect()
-    }
-
-    /// The font chain for titles.
-    pub fn display(&self) -> Vec<String> {
-        self.font.iter().cloned().chain(faces::DISPLAY.iter().map(|f| (*f).to_string())).collect()
     }
 
     /// The identity colour of account colour index `index`.

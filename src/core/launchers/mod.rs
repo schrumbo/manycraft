@@ -22,6 +22,7 @@ const USAGE: &str = "usage: manycraft launchers list [<folder>]
 
 /// The launchers an import can read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[expect(clippy::enum_variant_names, reason = "ATLauncher and GDLauncher are product names")]
 pub enum Launcher {
     Prism,
     MultiMc,

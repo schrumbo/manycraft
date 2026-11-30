@@ -46,11 +46,6 @@ pub fn open(store: Store) {
     super::instance::import(store);
 }
 
-/// Installs the pack or Prism export at `path` as a new instance, with its progress on the instance's page.
-pub fn open_file(store: Store, path: PathBuf) {
-    install::start(store, vec![Source::File(path)]);
-}
-
 type Profile = (PathBuf, String);
 
 fn profile_key(found: &Found) -> String {

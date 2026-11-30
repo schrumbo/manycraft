@@ -325,10 +325,12 @@ pub enum Cost {
 
 /// The cost of a hidden game at `fps` frames per second; up to `SKIP_DRAW_MAX_FPS` it does not draw at all.
 pub fn custom_cost(fps: u8) -> Cost {
-    match fps {
-        0..=SKIP_DRAW_MAX_FPS => Cost::Little,
-        ..=30 => Cost::Noticeable,
-        _ => Cost::Much,
+    if fps <= SKIP_DRAW_MAX_FPS {
+        Cost::Little
+    } else if fps <= 30 {
+        Cost::Noticeable
+    } else {
+        Cost::Much
     }
 }
 

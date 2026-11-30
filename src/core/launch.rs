@@ -60,6 +60,7 @@ pub struct LaunchSpec {
     pub extra_game: Vec<String>,
     pub env: SecretEnv,
     /// Windows: start above normal priority so the game loads faster; `settle` takes it back. Ignored elsewhere.
+    #[cfg_attr(not(windows), expect(dead_code))]
     pub boost: bool,
 }
 

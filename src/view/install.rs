@@ -333,16 +333,10 @@ fn is_cancelled(e: &anyhow::Error) -> bool {
     e.chain().any(|c| c.downcast_ref::<Refused>() == Some(&Refused::Cancelled))
 }
 
-fn local_io(e: &anyhow::Error) -> bool {
-    let io = e.chain().find_map(|c| c.downcast_ref::<std::io::Error>());
-    let network = e.chain().any(|c| c.downcast_ref::<ureq::Error>().is_some()) || ["cannot download", "cannot look the mods up", "cannot find the Fabric loader"].iter().any(|m| format!("{e:#}").contains(m));
-    io.is_some_and(|i| !matches!(i.kind(), std::io::ErrorKind::PermissionDenied | std::io::ErrorKind::StorageFull)) && !network
-}
-
 pub(crate) fn explain(label: &str, e: &anyhow::Error) -> String {
     let Some(refused) = e.chain().find_map(|c| c.downcast_ref::<Refused>()) else {
         let what = trf("„%@“ wurde nicht installiert.", &[&label]);
-        return if local_io(e) { format!("{what} {}", tr("Die Datei ist beschädigt oder lässt sich nicht lesen.")) } else { explain_as(what, e).text };
+        return if crate::app::forms::local_io(e) { format!("{what} {}", tr("Die Datei ist beschädigt oder lässt sich nicht lesen.")) } else { explain_as(what, e).text };
     };
     match refused {
         Refused::NotAPack => trf("„%@“ ist kein Modpack von Modrinth. Wähle eine .mrpack-Datei.", &[&label]),

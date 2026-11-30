@@ -232,12 +232,12 @@ impl Buffer {
     fn textured(&mut self, texture: &RgbaImage, q: &Quad, t: &Transform, front: bool, tints: &[[f32; 3]]) {
         let to = f32::from(self.px as u16) / 16.0;
         let mut p = [[0.0f32; 3]; 4];
-        for i in 0..4 {
-            let v = q.pos[i].map(|c| c - 0.5);
+        for (out, pos) in p.iter_mut().zip(q.pos) {
+            let v = pos.map(|c| c - 0.5);
             let v = [v[0] * t.scale[0], v[1] * t.scale[1], v[2] * t.scale[2]];
             let v = rotate(v, t.rotation);
             let v = [v[0] + t.translation[0], v[1] + t.translation[1], v[2] + t.translation[2]];
-            p[i] = [(8.0 + 16.0 * v[0]) * to, (8.0 - 16.0 * v[1]) * to, v[2]];
+            *out = [(8.0 + 16.0 * v[0]) * to, (8.0 - 16.0 * v[1]) * to, v[2]];
         }
         let shade = if front {
             1.0
@@ -374,9 +374,9 @@ pub fn icon(art: &Art, stack: &Stack, px: u32) -> RgbaImage {
                 let (gx, gy) = ((x as f32 + 0.5) / unit, (y as f32 + 0.5) / unit);
                 let (u, v) = (gx * cos - gy * sin + GLINT_OFFSET[0], gx * sin + gy * cos + GLINT_OFFSET[1]);
                 let g = glint.get_pixel(u.rem_euclid(side) as u32 % glint.width(), v.rem_euclid(side) as u32 % glint.height()).0;
-                for c in 0..3 {
-                    let t = f32::from(g[c]) / 255.0 * GLINT_STRENGTH;
-                    buffer.color[at][c] = (f32::from(buffer.color[at][c]) + t * t * 255.0).min(255.0) as u8;
+                for (b, gc) in buffer.color[at].iter_mut().zip(g).take(3) {
+                    let t = f32::from(gc) / 255.0 * GLINT_STRENGTH;
+                    *b = (f32::from(*b) + t * t * 255.0).min(255.0) as u8;
                 }
             }
         }

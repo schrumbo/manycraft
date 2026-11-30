@@ -33,6 +33,7 @@ pub fn decode(id: u32) -> Option<State> {
 }
 
 /// The id of block `name` with `properties`; a property left out takes its value in the block's default state.
+#[cfg(test)]
 pub fn encode(name: &str, properties: &[(&str, &str)]) -> Option<u32> {
     let (first, _, props, default) = *BLOCKS.iter().find(|(_, n, ..)| *n == name)?;
     let fallback = decode(first + u32::from(default))?;

@@ -106,10 +106,7 @@ impl Component for GroupSheet {
             .child(chips);
         let empty = typed.trim().is_empty();
         let (on_save, on_clear) = (save.clone(), save);
-        let mut card = Card::new("library.group.sheet", trf("Gruppe von „%@“", &[&made.name])).body(body).width(frame::SHEET_NARROW).primary(Primary { label: tr("Sichern"), disabled: empty.then(|| tr("Gib der Gruppe einen Namen.")), danger: false, busy: false, run: EventHandler::new({
-            let value = value;
-            move |_| on_save(Some(value.peek().trim().to_owned()))
-        }) });
+        let mut card = Card::new("library.group.sheet", trf("Gruppe von „%@“", &[&made.name])).body(body).width(frame::SHEET_NARROW).primary(Primary { label: tr("Sichern"), disabled: empty.then(|| tr("Gib der Gruppe einen Namen.")), danger: false, busy: false, run: EventHandler::new(move |_| on_save(Some(value.peek().trim().to_owned()))) });
         if made.group.is_some() {
             card = card.secondary(Primary { label: tr("Aus Gruppe nehmen"), disabled: None, danger: false, busy: false, run: EventHandler::new(move |_| on_clear(None)) }).keep_cancel();
         }
