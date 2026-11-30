@@ -31,7 +31,9 @@ const MAX_DECODED: u64 = 256 << 20;
 const MAX_VECTOR: usize = 2 << 20;
 const MAX_ICON: u64 = 4 << 20;
 
-static HASHES: LazyLock<Mutex<HashMap<PathBuf, (u64, SystemTime, String)>>> = LazyLock::new(Mutex::default);
+type Hashed = (u64, SystemTime, String);
+
+static HASHES: LazyLock<Mutex<HashMap<PathBuf, Hashed>>> = LazyLock::new(Mutex::default);
 
 /// A source of projects: search, project pages, versions, files and lookups by hash.
 pub trait Catalog: Sync {
@@ -569,102 +571,6 @@ pub fn fetch_modpack(found: &ModRef, progress: &(dyn Fn(u64, Option<u64>) + Sync
     Ok(path)
 }
 
-/// A project description reduced to the Markdown the browser shows: no pictures, no HTML tags (their text stays),
-/// common entities decoded, at most one empty line in a row. Code blocks stay as they are.
-pub fn readable(body: &str) -> String {
-    let mut out = String::with_capacity(body.len());
-    let mut fenced = false;
-    for line in body.replace("\r\n", "\n").split('\n') {
-        if line.trim_start().starts_with("```") {
-            fenced = !fenced;
-            out.push_str(line);
-            out.push('\n');
-            continue;
-        }
-        if fenced {
-            out.push_str(line);
-            out.push('\n');
-            continue;
-        }
-        out.push_str(&entities(&strip_tags(&strip_images(line))));
-        out.push('\n');
-    }
-    let mut squeezed = String::with_capacity(out.len());
-    let mut blank = 0;
-    for line in out.split('\n') {
-        if line.trim().is_empty() {
-            blank += 1;
-            if blank > 1 {
-                continue;
-            }
-            squeezed.push('\n');
-        } else {
-            blank = 0;
-            squeezed.push_str(line.trim_end());
-            squeezed.push('\n');
-        }
-    }
-    squeezed.trim().to_owned()
-}
-
-fn strip_images(line: &str) -> String {
-    let mut out = String::with_capacity(line.len());
-    let mut rest = line;
-    while let Some(at) = rest.find("![") {
-        let linked = rest[..at].ends_with('[');
-        out.push_str(&rest[..if linked { at - 1 } else { at }]);
-        let after = &rest[at..];
-        let Some(close) = after.find("](").and_then(|open| after[open..].find(')').map(|c| open + c + 1)) else {
-            out.push_str(after);
-            return out;
-        };
-        rest = &after[close..];
-        if linked && rest.starts_with("](") {
-            rest = rest.find(')').map_or("", |c| &rest[c + 1..]);
-        }
-        if out.trim().is_empty() {
-            out.clear();
-            rest = rest.trim_start();
-        }
-    }
-    out.push_str(rest);
-    out
-}
-
-fn strip_tags(line: &str) -> String {
-    let mut out = String::with_capacity(line.len());
-    let mut rest = line;
-    while let Some(at) = rest.find('<') {
-        out.push_str(&rest[..at]);
-        let after = &rest[at + 1..];
-        let Some(end) = after.find('>') else {
-            out.push_str(&rest[at..]);
-            return out;
-        };
-        let tag = &after[..end];
-        let opens = tag.starts_with('/') || tag.starts_with('!') || tag.chars().next().is_some_and(|c| c.is_ascii_alphabetic());
-        if tag.starts_with("http://") || tag.starts_with("https://") {
-            out.push_str(tag);
-        } else if opens && !tag.contains('<') {
-            let name = tag.trim_start_matches('/').split(|c: char| c.is_whitespace() || c == '/').next().unwrap_or("").to_ascii_lowercase();
-            if (name == "br" || name == "p" || name == "div") && !out.is_empty() && !out.ends_with(' ') {
-                out.push(' ');
-            }
-        } else {
-            out.push('<');
-            rest = after;
-            continue;
-        }
-        rest = &after[end + 1..];
-    }
-    out.push_str(rest);
-    out
-}
-
-fn entities(text: &str) -> String {
-    text.replace("&nbsp;", " ").replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&#39;", "'").replace("&amp;", "&")
-}
-
 /// A gallery picture as a file in the cache folder, at most `SHOT_WIDTH` wide. Blocking: run it off the UI thread.
 pub fn shot_file(url: &str) -> Result<PathBuf> {
     if !url.starts_with(CDN) {
@@ -732,8 +638,7 @@ fn rasterize(bytes: &[u8]) -> Result<(Vec<u8>, u32)> {
     if bytes.len() > MAX_VECTOR {
         bail!("vector picture is too large");
     }
-    let mut options = Options::default();
-    options.fontdb = fonts();
+    let mut options = Options { fontdb: fonts(), ..Options::default() };
     options.image_href_resolver.resolve_string = Box::new(|_, _| None);
     let tree = Tree::from_data(bytes, &options).context("not a supported picture")?;
     let (w, h) = (tree.size().width(), tree.size().height());
@@ -1043,14 +948,6 @@ mod tests {
         assert_eq!(shader_mod(&Loader::Forge(None)).map(|m| m.1), Some("Oculus"));
         assert_eq!(shader_mod(&Loader::NeoForge(None)).map(|m| m.1), Some("Iris"));
         assert_eq!(shader_mod(&Loader::Vanilla), None);
-    }
-
-    #[test]
-    fn descriptions_lose_pictures_and_tags_but_keep_text_and_code() {
-        let body = "<center>\n\n[![Banner](https://cdn.x/b.png)](https://x.org)\n\n# Fresh &amp; new</center>\n\n![shot](https://cdn.x/s.png) Moves <b>mobs</b> 3 < 4<br>more\n\n\n\nSee <https://x.org>.\n```\n<keep> ![this](x)\n```";
-        assert_eq!(readable(body), "# Fresh & new\n\nMoves mobs 3 < 4 more\n\nSee https://x.org.\n```\n<keep> ![this](x)\n```");
-        assert_eq!(readable("![unclosed](x"), "![unclosed](x");
-        assert_eq!(readable("a < b and c > d"), "a < b and c > d");
     }
 
     fn zip_at(dir: &Path, name: &str, bytes: &[u8]) -> PathBuf {

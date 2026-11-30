@@ -14,7 +14,7 @@ use crate::core::chat_text;
 use crate::core::fleet as fleets;
 use crate::core::history::{self, Entry, Kind};
 use crate::core::i18n::tr;
-use crate::core::ipc::{ChatKind, DisconnectCause, FromMod, HotkeyAction, StateKind, ToMod};
+use crate::core::ipc::{DisconnectCause, FromMod, HotkeyAction, StateKind, ToMod};
 use crate::core::phone::{Incident, What};
 use crate::core::reconnect::{self, Decision, Reaction};
 use crate::core::settings::Reconnect;

@@ -2,12 +2,9 @@ use freya::prelude::*;
 
 use super::card::state_mark;
 use super::{Line, ago};
-use crate::app::event::Event as AppEvent;
-use crate::core::i18n::{tr, trf};
+use crate::core::i18n::tr;
 use crate::view::drive::use_spot;
-use crate::view::icons::Icon;
 use crate::view::instance::{InstanceIcon, Mini};
-use crate::view::kit::button::Button;
 use crate::view::kit::menu::{self, Menu};
 use crate::view::kit::text::{body, caption, hairline, line as text_line};
 use crate::view::kit::{ring, use_theme};

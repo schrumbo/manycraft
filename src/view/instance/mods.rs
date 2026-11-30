@@ -9,7 +9,7 @@ use super::detail::{self, Detail, Pane, Subject, use_pane};
 use super::{Facts, links, snapshots};
 use crate::core::content::Bisect;
 use crate::core::i18n::{tr, trf};
-use crate::ui::forms::Problem;
+use crate::app::forms::Problem;
 use crate::view::icons::{Icon, icon};
 use crate::view::kit::button::Button;
 use crate::view::kit::field::Field;

@@ -7,8 +7,8 @@ use uuid::Uuid;
 use super::{View, view_of};
 use crate::core::account::AccountKind;
 use crate::core::i18n::{tr, trf};
-use crate::ui::forms::{self, Problem};
-use crate::ui::remote::{self, Removed};
+use crate::app::forms::{self, Problem};
+use crate::app::remote::{self, Removed};
 use crate::view::kit::{sheet, toast};
 use crate::view::store::Store;
 

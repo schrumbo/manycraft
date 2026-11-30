@@ -10,8 +10,8 @@ use freya::prelude::*;
 use crate::core::drive;
 use crate::core::i18n::{tr, trf};
 use crate::core::launchers::{Found, Launcher, Library, Take, Unsupported};
-use crate::ui::instance_files::bytes;
-use crate::ui::remote;
+use crate::app::forms::bytes;
+use crate::app::remote;
 use crate::view::drive::use_spot;
 use crate::view::icons::{Icon, icon};
 use crate::view::kit::button::Button;
@@ -44,11 +44,6 @@ const LOOKED_FOR: [Launcher; 7] = [Launcher::Prism, Launcher::MultiMc, Launcher:
 /// Opens the new-instance sheet on Importieren.
 pub fn open(store: Store) {
     super::instance::import(store);
-}
-
-/// Installs the pack or Prism export at `path` as a new instance, with its progress on the instance's page.
-pub fn open_file(store: Store, path: PathBuf) {
-    install::start(store, vec![Source::File(path)]);
 }
 
 type Profile = (PathBuf, String);

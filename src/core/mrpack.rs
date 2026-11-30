@@ -706,6 +706,18 @@ fn run(args: &[String]) -> Result<i32> {
     }
 }
 
+/// `name` as a safe file name for an exported pack.
+pub fn file_name(name: &str) -> String {
+    let clean: String = name.chars().map(|c| if c.is_control() || "<>:\"/\\|?*".contains(c) { '_' } else { c }).collect();
+    let clean = clean.trim().trim_end_matches('.');
+    format!("{}.{}", if clean.is_empty() { "batch" } else { clean }, EXTENSION)
+}
+
+/// `path` with the pack extension when it has none.
+pub fn with_extension(path: PathBuf) -> PathBuf {
+    if path.extension().is_some() { path } else { path.with_extension(EXTENSION) }
+}
+
 #[cfg(test)]
 mod tests {
     use std::fs;
@@ -1183,5 +1195,14 @@ mod tests {
         assert!(linked);
         assert!(inside.contains(&"overrides/config/a.json".to_owned()));
         assert!(!inside.iter().any(|n| n.contains("secret")), "{inside:?}");
+    }
+
+    #[test]
+    fn export_names_are_safe_file_names() {
+        assert_eq!(file_name("Farm"), "Farm.mrpack");
+        assert_eq!(file_name("a/b:c*?"), "a_b_c__.mrpack");
+        assert_eq!(file_name("  ...  "), "batch.mrpack");
+        assert_eq!(with_extension(PathBuf::from("x")), PathBuf::from("x.mrpack"));
+        assert_eq!(with_extension(PathBuf::from("x.zip")), PathBuf::from("x.zip"));
     }
 }

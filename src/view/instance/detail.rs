@@ -11,7 +11,7 @@ use super::mods::problem_view;
 use crate::core::i18n::{tr, trf};
 use crate::core::modmeta::{self, About};
 use crate::core::modrinth::Kind;
-use crate::ui::forms::{Problem, downloads_short};
+use crate::app::forms::{Problem, downloads_short};
 use crate::view::commands::Shortcut;
 use crate::view::icons::Icon;
 use crate::view::kit::button::Button;
@@ -154,12 +154,12 @@ impl Pending {
                 Subject::Project { id, .. } => match off_ui(move || readme::fetch(&id)).await {
                     Some(Ok(body)) => Fetch::Project(Rc::new(body)),
                     Some(Err(e)) => Fetch::Failed(readme::problem_of(&e)),
-                    None => Fetch::Failed(Problem::plain(crate::ui::forms::unexplained())),
+                    None => Fetch::Failed(Problem::plain(crate::app::forms::unexplained())),
                 },
                 Subject::Local { dir, file } => match off_ui(move || modmeta::about(&crate::core::content::jar_path(&dir, &file))).await {
                     Some(Ok(about)) => Fetch::Local(Rc::new(about)),
-                    Some(Err(e)) => Fetch::Failed(crate::ui::forms::explain_as(tr("Die Datei ließ sich nicht lesen."), &e)),
-                    None => Fetch::Failed(Problem::plain(crate::ui::forms::unexplained())),
+                    Some(Err(e)) => Fetch::Failed(crate::app::forms::explain_as(tr("Die Datei ließ sich nicht lesen."), &e)),
+                    None => Fetch::Failed(Problem::plain(crate::app::forms::unexplained())),
                 },
                 Subject::Nothing(_) => return,
             };

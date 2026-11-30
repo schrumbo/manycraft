@@ -14,7 +14,9 @@ const WAITS_SECS: [u64; 6] = [2, 4, 8, 15, 30, 60];
 
 static STATE: AtomicU8 = AtomicU8::new(UNKNOWN);
 static WATCHING: AtomicBool = AtomicBool::new(false);
-static LISTENERS: Mutex<Vec<Box<dyn Fn(bool) + Send + Sync>>> = Mutex::new(Vec::new());
+type Listener = Box<dyn Fn(bool) + Send + Sync>;
+
+static LISTENERS: Mutex<Vec<Listener>> = Mutex::new(Vec::new());
 
 /// Whether the last probe found no way out. Unknown and online both count as not offline.
 pub fn offline() -> bool {

@@ -1,2 +1,4 @@
 allow-unwrap-in-tests = true
 allow-dbg-in-tests = true
+too-many-arguments-threshold = 9
+enum-variant-size-threshold = 1024

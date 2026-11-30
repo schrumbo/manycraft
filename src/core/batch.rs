@@ -154,10 +154,6 @@ impl RunMode {
         *self == Self::Windows
     }
 
-    /// Whether the games run without any window.
-    pub fn windowless(self) -> bool {
-        self != Self::Windows
-    }
 }
 
 /// The Minecraft version a headless batch speaks when it plays no instance.
@@ -388,11 +384,6 @@ impl Batch {
         if self.full_speed { format!("{}+full", self.id) } else { self.id.clone() }
     }
 
-    /// Folder holding `batch.json`.
-    pub fn dir(&self) -> PathBuf {
-        batches_dir().join(&self.id)
-    }
-
     /// Memory each game gets: the batch's own value, else `instance_mb`.
     pub fn memory(&self, instance_mb: u32) -> u32 {
         self.memory_override.unwrap_or(instance_mb)
@@ -425,39 +416,6 @@ pub fn remember_conduct(id: &str, server: &str, hash: &str) -> Result<()> {
     let mut batch = load_all()?.into_iter().find(|b| b.id == id).context("the batch is gone")?;
     batch.accept_conduct(server, hash);
     save(&batch)
-}
-
-/// Deletes the batch's file. Its instance, mods, configs and worlds stay; anything else in its folder stays too.
-pub fn delete(batch: &Batch) -> Result<()> {
-    delete_in(&batches_dir(), batch)
-}
-
-/// Saves a deleted `batch` again as it was; leaves a batch of the same id that exists by now alone.
-pub fn restore(batch: &Batch) -> Result<()> {
-    restore_in(&batches_dir(), batch)
-}
-
-fn restore_in(root: &Path, batch: &Batch) -> Result<()> {
-    if store::load::<Batch>(&root.join(&batch.id).join(FILE))?.is_some() {
-        return Ok(());
-    }
-    save_in(root, batch)
-}
-
-pub(super) fn delete_in(root: &Path, batch: &Batch) -> Result<()> {
-    if !super::instance::valid_id(&batch.id) {
-        bail!("invalid batch id {:?}", batch.id);
-    }
-    let dir = root.join(&batch.id);
-    for file in [store::backup_path(&dir.join(FILE)), dir.join(FILE)] {
-        match std::fs::remove_file(file) {
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e).with_context(|| format!("cannot delete {}", dir.display())),
-            _ => {}
-        }
-    }
-    let _ = std::fs::remove_file(dir.join(format!("{FILE}.lock")));
-    let _ = std::fs::remove_dir(&dir);
-    Ok(())
 }
 
 /// A batch in the Papierkorb.
@@ -650,23 +608,6 @@ mod tests {
     }
 
     #[test]
-    fn a_deleted_batch_comes_back_as_it_was_and_never_over_a_newer_one() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut b = Batch::new("A", "i1");
-        b.accounts = vec![Uuid::from_u128(1)];
-        save_in(dir.path(), &b).unwrap();
-        assert_eq!(load_all_in(dir.path()).unwrap(), vec![b.clone()]);
-        delete_in(dir.path(), &b).unwrap();
-        restore_in(dir.path(), &b).unwrap();
-        assert_eq!(load_all_in(dir.path()).unwrap(), vec![b.clone()]);
-        let mut newer = b.clone();
-        newer.name = "B".into();
-        save_in(dir.path(), &newer).unwrap();
-        restore_in(dir.path(), &b).unwrap();
-        assert_eq!(load_all_in(dir.path()).unwrap(), vec![newer]);
-    }
-
-    #[test]
     fn a_trashed_batch_keeps_its_folder_comes_back_whole_and_goes_after_a_week() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
@@ -743,22 +684,6 @@ mod tests {
         std::fs::write(dir.path().join("x").join(FILE), b"{").unwrap();
         assert!(load_all_in(dir.path()).unwrap().is_empty());
         assert!(store::damaged_path(&dir.path().join("x").join(FILE)).exists());
-    }
-
-    #[test]
-    fn a_deleted_batch_stays_deleted_with_or_without_backup() {
-        let dir = tempfile::tempdir().unwrap();
-        let once = Batch::new("Once", "i1");
-        let twice = Batch::new("Twice", "i1");
-        save_in(dir.path(), &once).unwrap();
-        save_in(dir.path(), &twice).unwrap();
-        save_in(dir.path(), &Batch { server: Some("example.org".into()), ..twice.clone() }).unwrap();
-        assert!(store::backup_path(&dir.path().join(&twice.id).join(FILE)).exists());
-        delete_in(dir.path(), &once).unwrap();
-        delete_in(dir.path(), &twice).unwrap();
-        assert!(!dir.path().join(&once.id).exists() && !dir.path().join(&twice.id).exists());
-        assert!(load_all_in(dir.path()).unwrap().is_empty());
-        delete_in(dir.path(), &once).unwrap();
     }
 
     #[test]
@@ -936,21 +861,6 @@ mod tests {
         assert!(save_in(dir.path(), &Batch::new("x", "")).is_err());
         assert_eq!(Batch::new("x", "i1").memory(3000), 3000);
         assert_eq!(Batch { memory_override: Some(1024), ..Batch::new("x", "i1") }.memory(3000), 1024);
-    }
-
-    #[test]
-    fn delete_keeps_anything_it_does_not_know() {
-        let dir = tempfile::tempdir().unwrap();
-        let a = Batch::new("a", "i1");
-        let b = Batch::new("b", "i1");
-        save_in(dir.path(), &a).unwrap();
-        save_in(dir.path(), &b).unwrap();
-        std::fs::write(dir.path().join(&b.id).join("stray.txt"), b"x").unwrap();
-        delete_in(dir.path(), &a).unwrap();
-        delete_in(dir.path(), &b).unwrap();
-        assert!(!dir.path().join(&a.id).exists());
-        assert!(dir.path().join(&b.id).join("stray.txt").is_file());
-        assert!(load_all_in(dir.path()).unwrap().is_empty());
     }
 
     #[test]

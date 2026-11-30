@@ -291,7 +291,7 @@ mod tests {
     use serde_json::json;
 
     const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/src/core/testdata/update");
-    const NO: AtomicBool = AtomicBool::new(false);
+    static NO: AtomicBool = AtomicBool::new(false);
 
     fn list(tag: &str) -> serde_json::Value {
         json!([{ "tag_name": tag, "html_url": format!("https://github.com/schrumbo/manycraft/releases/tag/{tag}"), "draft": false, "prerelease": false, "body": "Faster." }])

@@ -18,9 +18,9 @@ use crate::core::i18n::{tr, trf};
 use crate::core::modrinth::{Filter, Kind};
 use crate::core::packs;
 use crate::core::trash;
-use crate::ui::catalog;
-use crate::ui::forms;
-use crate::ui::instance_files::bytes;
+use crate::app::catalog;
+use crate::app::forms;
+use crate::app::forms::bytes;
 use crate::view::commands::{Extra, Shortcut};
 use crate::view::icons::Icon;
 use crate::view::kit::button::Button;
@@ -634,7 +634,7 @@ impl Component for Packs {
             let empty = centered(&t, if kind == Kind::Shader { Icon::Sparkles } else { Icon::Palette }, text, body, [add, from_file]);
             let page = match hint {
                 None => empty,
-                Some(name) => page::column().height(Size::fill()).spacing(space::S).content(Content::flex()).child(loader_bar(&name)).child(rect().width(Size::fill()).height(Size::flex(1.)).child(empty)).into_element(),
+                Some(name) => page::column().height(Size::fill()).spacing(space::S).content(Content::flex()).child(loader_bar(name)).child(rect().width(Size::fill()).height(Size::flex(1.)).child(empty)).into_element(),
             };
             return drop_zone(&t, dropping, ops.dropper(), page);
         }

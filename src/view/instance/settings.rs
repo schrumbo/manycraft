@@ -11,8 +11,8 @@ use super::save::{self, Change, Job, OptionChange, Switch};
 use super::memory::{Memory, Steps};
 use super::{Facts, snapshots, version_text};
 use crate::app::event::Event as AppEvent;
-use crate::core::i18n::{tr, trf};
 use crate::core::companion;
+use crate::core::i18n::{tr, trf};
 use crate::core::install::Versions;
 use crate::core::instance::{Instance, Loader};
 use crate::core::javas::{Java, mismatch};
@@ -21,8 +21,8 @@ use crate::core::snapshot::Reason;
 use crate::core::settings;
 use crate::core::vault;
 use crate::core::versions::{GameVersion, shown};
-use crate::ui::forms;
-use crate::ui::remote;
+use crate::app::forms;
+use crate::app::remote;
 use crate::view::icons::{Icon, icon};
 use crate::view::kit::button::Button;
 use crate::view::kit::field::Field;
@@ -979,7 +979,7 @@ impl Component for LoaderVersion {
         let labels = items.iter().map(|i| i.clone().unwrap_or_else(|| newest.clone())).collect();
         let at = items.iter().position(|i| *i == pinned).unwrap_or(0);
         let id = made.id.clone();
-        let select = Select::new("instance.settings.loader_version", crate::ui::loader_version::label(&made.loader), labels, at).width(control::VERSION_MENU).disabled(self.why.clone()).on_choose(move |i| {
+        let select = Select::new("instance.settings.loader_version", loader_label(&made.loader), labels, at).width(control::VERSION_MENU).disabled(self.why.clone()).on_choose(move |i| {
             let Some(want) = items.get(i).cloned() else { return };
             let now = store.model.peek().instance(&id).and_then(|m| m.loader.version().map(str::to_owned));
             let Some(loader) = store.model.peek().instance(&id).map(|m| m.loader.clone()).filter(|_| want != now && super::blocked(store, &id).is_none()) else { return };
@@ -987,7 +987,7 @@ impl Component for LoaderVersion {
             let id = id.clone();
             snapshots::before(store, &id.clone(), Reason::LoaderUpdate(target), move || save::enqueue(store, &id, Job::Save(Change::LoaderVersion(want))));
         });
-        let label = crate::ui::loader_version::label(&made.loader);
+        let label = loader_label(&made.loader);
         match &*versions.read() {
             Load::Loading => row(&t, "loader_version", label, None, select, Some(tr("Versionen werden geladen …")), None),
             Load::Failed(e) => {
@@ -1000,4 +1000,8 @@ impl Component for LoaderVersion {
             Load::Ready(_) => row(&t, "loader_version", label, None, select, None, None),
         }
     }
+}
+
+fn loader_label(loader: &crate::core::instance::Loader) -> String {
+    trf("%@-Version", &[&loader.name()])
 }

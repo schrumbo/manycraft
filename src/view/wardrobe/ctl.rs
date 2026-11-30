@@ -12,7 +12,7 @@ use crate::core::i18n::{tr, trf};
 use crate::core::skin_change::{self as change, Model};
 use crate::core::wardrobe::{self, Added, Fetched};
 use crate::core::drive;
-use crate::ui::forms::Problem;
+use crate::app::forms::Problem;
 use crate::view::kit::{Live, off_thread, toast};
 use crate::view::store::Store;
 
@@ -236,10 +236,7 @@ impl Ctl {
                 return;
             };
             let (arrived, error) = match done {
-                Ok(checked) => match Desk::settle(Desk::enqueue(move || store(checked))).await {
-                    Some(stored) => stored,
-                    None => (Vec::new(), None),
-                },
+                Ok(checked) => Desk::settle(Desk::enqueue(move || store(checked))).await.unwrap_or_default(),
                 Err(e) => (Vec::new(), Some(e)),
             };
             adds.soft(|a| a.retain(|(i, _)| *i != n));

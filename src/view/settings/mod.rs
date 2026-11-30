@@ -205,28 +205,6 @@ pub(crate) fn keycap(t: &Theme, text: String) -> Element {
     rect().height(Size::px(control::S)).min_width(Size::px(control::S)).padding((0., space::S)).center().corner_radius(t.shape.small).background(t.control).child(line(t, text, font::CALLOUT, t.text1)).into_element()
 }
 
-/// The keys of a chord like `ctrl+alt+right` as this system's keyboard prints them.
-pub(crate) fn chord_keys(chord: &str) -> Vec<String> {
-    let mac = cfg!(target_os = "macos");
-    chord
-        .split('+')
-        .map(|key| match key {
-            "ctrl" if mac => "⌃".to_owned(),
-            "ctrl" => tr("Strg"),
-            "alt" if mac => "⌥".to_owned(),
-            "alt" => "Alt".to_owned(),
-            "shift" if mac => "⇧".to_owned(),
-            "shift" => tr("Umschalt"),
-            "cmd" | "meta" | "super" => if mac { "⌘".to_owned() } else { "Win".to_owned() },
-            "left" => "←".to_owned(),
-            "right" => "→".to_owned(),
-            "up" => "↑".to_owned(),
-            "down" => "↓".to_owned(),
-            other => other.to_uppercase(),
-        })
-        .collect()
-}
-
 /// The whole settings page.
 #[derive(PartialEq)]
 pub struct SettingsPage;
@@ -282,7 +260,7 @@ impl Component for SettingsPage {
                 HOTKEYS
                     .iter()
                     .enumerate()
-                    .map(|(i, (label, chord))| Line::new(format!("settings.hotkey.{i}"), tr(label)).control(rect().horizontal().spacing(space::XS).children(chord_keys(chord).into_iter().map(|k| keycap(&t, k)))).into_element())
+                    .map(|(i, (label, chord))| Line::new(format!("settings.hotkey.{i}"), tr(label)).control(rect().horizontal().spacing(space::XS).children(settings::chord_keys(chord).into_iter().map(|k| keycap(&t, k)))).into_element())
                     .collect(),
                 Some(tr("Diese Kürzel gelten in jedem Spiel.")),
             ),
@@ -422,15 +400,7 @@ fn updates_group(t: &Theme, store: Store, p: Prefs, s: &Settings) -> Element {
 
 #[cfg(test)]
 mod tests {
-    use super::{HOTKEYS, SECTIONS, chord_keys, current, space, top_of};
-
-    #[test]
-    fn chords_print_as_keys() {
-        let keys = chord_keys("ctrl+alt+right");
-        assert_eq!(keys.len(), 3);
-        assert_eq!(keys[2], "→");
-        assert_eq!(chord_keys("ctrl+alt+g").last().map(String::as_str), Some("G"));
-    }
+    use super::{HOTKEYS, SECTIONS, current, space, top_of};
 
     #[test]
     fn every_hotkey_has_a_label_and_a_chord() {

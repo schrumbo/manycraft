@@ -100,18 +100,6 @@ impl Grid {
         (self.left + col as f32 * (self.tile_w + self.gap), pad + row as f32 * (self.tile_h + self.gap))
     }
 
-    /// The tile under `(x, y)` in content coordinates, if any.
-    pub fn hit(&self, count: usize, pad: f32, x: f32, y: f32) -> Option<usize> {
-        if x < self.left || y < pad {
-            return None;
-        }
-        let col = ((x - self.left) / (self.tile_w + self.gap)) as usize;
-        let row = ((y - pad) / (self.tile_h + self.gap)) as usize;
-        let (ox, oy) = (self.left + col as f32 * (self.tile_w + self.gap), pad + row as f32 * (self.tile_h + self.gap));
-        let index = row * self.columns + col;
-        (col < self.columns && index < count && x < ox + self.tile_w && y < oy + self.tile_h).then_some(index)
-    }
-
     /// The range of rows that intersect the visible band from `top` to `top + height`.
     pub fn visible_rows(&self, pad: f32, top: f32, height: f32) -> std::ops::Range<usize> {
         let step = self.tile_h + self.gap;
@@ -295,15 +283,6 @@ mod tests {
         let g = layout(1, TileSize::Fit, 3000., 2000., 12., 16.);
         assert_eq!(g.tile_w, LARGE);
         assert_eq!(g.columns, 1);
-    }
-
-    #[test]
-    fn hits_land_on_tiles_and_miss_the_gaps() {
-        let g = layout(5, TileSize::Small, 800., 600., 10., 16.);
-        let (x, y) = g.origin(4, 16.);
-        assert_eq!(g.hit(5, 16., x + 1., y + 1.), Some(4));
-        assert_eq!(g.hit(5, 16., x + g.tile_w + 4., y + 1.), None);
-        assert_eq!(g.hit(5, 16., 0., 0.), None);
     }
 
     #[test]

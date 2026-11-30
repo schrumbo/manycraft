@@ -59,6 +59,7 @@ pub struct Chrome {
 pub enum Heard {
     Chrome(Chrome),
     /// The bar was pressed where it moves the window.
+    #[cfg_attr(not(windows), expect(dead_code))]
     Bar,
 }
 
@@ -137,6 +138,7 @@ pub fn use_zone(zone: Zone) -> impl FnMut(&Event<SizedEventData>) + 'static {
 }
 
 /// The zone at `(x, y)` in logical pixels among `zones`, with `cover` over the bar; none outside the bar.
+#[cfg(any(windows, test))]
 pub fn zone_in(zones: impl IntoIterator<Item = (Zone, Bounds)>, cover: Cover, x: f32, y: f32) -> Option<Zone> {
     let mut bar = false;
     let mut control = None;
@@ -158,6 +160,7 @@ pub fn zone_in(zones: impl IntoIterator<Item = (Zone, Bounds)>, cover: Cover, x:
 }
 
 /// The zone under `(x, y)` in device pixels from the top left of the window's content.
+#[cfg(windows)]
 pub fn zone_at(x: f32, y: f32) -> Option<Zone> {
     let scale = SCALE.with(Cell::get);
     let cover = if POPOVERS.with(Cell::get) > 0 { Cover::Menu } else { COVER.with(Cell::get) };

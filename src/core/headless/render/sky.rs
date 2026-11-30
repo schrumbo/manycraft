@@ -164,8 +164,10 @@ impl Atmosphere {
     }
 }
 
-fn stars() -> &'static [([f32; 3], [f32; 3], [f32; 3])] {
-    static STARS: OnceLock<Vec<([f32; 3], [f32; 3], [f32; 3])>> = OnceLock::new();
+type Star = ([f32; 3], [f32; 3], [f32; 3]);
+
+fn stars() -> &'static [Star] {
+    static STARS: OnceLock<Vec<Star>> = OnceLock::new();
     STARS.get_or_init(|| {
         let mut random = Legacy::new(10842);
         let mut out = Vec::new();

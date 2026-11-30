@@ -49,7 +49,7 @@ impl Component for Sharing {
             tr("Behält ihre eigenen Dateien.")
         };
         let id = made.id.clone();
-        let mut flip = move |want: bool| {
+        let flip = move |want: bool| {
             if *working.peek() {
                 return;
             }
@@ -72,7 +72,7 @@ impl Component for Sharing {
             });
         };
         let mut press = flip.clone();
-        let line = Line::new("instance.settings.sync.row", tr("Mit den anderen Instanzen synchronisieren")).hint(hint).control(Toggle::new("instance.settings.sync", tr("Mit den anderen Instanzen synchronisieren"), joined).on_toggle(move |want| flip(want))).on_press(move |_| press(!joined));
+        let line = Line::new("instance.settings.sync.row", tr("Mit den anderen Instanzen synchronisieren")).hint(hint).control(Toggle::new("instance.settings.sync", tr("Mit den anderen Instanzen synchronisieren"), joined).on_toggle(flip)).on_press(move |_| press(!joined));
         group(&t, Some(tr("Sync")), vec![line.into_element()], None)
     }
 }

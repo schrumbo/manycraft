@@ -1,10 +1,8 @@
 use freya::prelude::*;
 
 use super::Line;
-use crate::app::event::Event as AppEvent;
-use crate::core::i18n::{tr, trf};
+use crate::core::i18n::tr;
 use crate::view::drive::use_spot;
-use crate::view::icons::Icon;
 use crate::view::install::{self, Install, Stage};
 use crate::view::instance::{InstanceIcon, Mini};
 use crate::view::kit::badge::dot;

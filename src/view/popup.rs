@@ -39,7 +39,6 @@ pub enum Dot {
 /// One connection-only account that runs.
 #[derive(Clone)]
 pub struct Row {
-    pub account: Uuid,
     pub name: String,
     pub color: u8,
     pub line: String,
@@ -61,7 +60,7 @@ pub fn roster(m: &Model, faces: &std::collections::HashMap<Uuid, ImageHandle>) -
                 _ => Dot::Waiting,
             };
             let line = g.phase.server().filter(|s| !s.is_empty()).map_or_else(|| status(g, None), str::to_owned);
-            Row { account: g.account_id, name: g.name.clone(), color: m.account(g.account_id).and_then(|a| a.color).unwrap_or(0), line, dot, face: faces.get(&g.account_id).cloned() }
+            Row { name: g.name.clone(), color: m.account(g.account_id).and_then(|a| a.color).unwrap_or(0), line, dot, face: faces.get(&g.account_id).cloned() }
         })
         .collect();
     rows.sort_by_key(|r| (std::cmp::Reverse(r.dot), r.name.to_lowercase()));
@@ -82,17 +81,14 @@ impl Ord for Dot {
 
 /// Where the card stands: not there, on its way up, or up as window `I`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Default)]
 pub enum Slot<I> {
+    #[default]
     Closed,
     Opening,
     Open(I),
 }
 
-impl<I> Default for Slot<I> {
-    fn default() -> Self {
-        Self::Closed
-    }
-}
 
 impl<I> Slot<I> {
     /// Whether a card is on its way up.

@@ -10,7 +10,7 @@ use freya::engine::prelude::AlphaType;
 use freya::prelude::*;
 
 use crate::core::i18n::{tr, trf};
-use crate::ui::catalog;
+use crate::app::catalog;
 use crate::view::commands::Shortcut;
 use crate::view::icons::{Icon, icon};
 use crate::view::kit::button::{Button, Look};
@@ -30,7 +30,6 @@ const TILE_MIN: f32 = 200.;
 const TILE_MAX: f32 = 360.;
 const GAP: f32 = space::M;
 const ASPECT: f32 = 16. / 9.;
-const FIRST_ROOM: f32 = 520.;
 const STAGE_CHROME: f32 = 260.;
 const STAGE_MIN: f32 = 280.;
 const STAGE_MAX: f32 = 900.;

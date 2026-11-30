@@ -39,7 +39,6 @@ pub struct Stepper {
     max: i64,
     step: i64,
     unit: String,
-    shown: Option<String>,
     typing: Option<Typing>,
     disabled: Option<String>,
     on_change: Option<EventHandler<i64>>,
@@ -47,7 +46,7 @@ pub struct Stepper {
 
 impl Stepper {
     pub fn new(id: impl Into<String>, label: impl Into<String>, value: i64, min: i64, max: i64) -> Self {
-        Self { id: id.into(), label: label.into(), value, min, max, step: 1, unit: String::new(), shown: None, typing: None, disabled: None, on_change: None }
+        Self { id: id.into(), label: label.into(), value, min, max, step: 1, unit: String::new(), typing: None, disabled: None, on_change: None }
     }
 
     pub fn step(mut self, step: i64) -> Self {
@@ -58,12 +57,6 @@ impl Stepper {
     /// Text after the number, such as "GB".
     pub fn unit(mut self, unit: impl Into<String>) -> Self {
         self.unit = unit.into();
-        self
-    }
-
-    /// Writes `text` in place of the number and its unit, such as "4 GB" for 4096.
-    pub fn shown(mut self, text: impl Into<String>) -> Self {
-        self.shown = Some(text.into());
         self
     }
 
@@ -107,18 +100,14 @@ impl Component for Stepper {
             }
         };
         let side = |glyph: Icon, enabled: bool, to: i64, tip: String| {
-            let mut set = set.clone();
+            let set = set.clone();
             Side { glyph, enabled, tip, on_press: EventHandler::new(move |_| {
                 a11y.request_focus();
                 set(to);
             }) }
         };
-        let text = match self.shown.clone() {
-            Some(shown) => shown,
-            None if self.unit.is_empty() => value.to_string(),
-            None => format!("{value} {}", self.unit),
-        };
-        let mut keys = set.clone();
+        let text = if self.unit.is_empty() { value.to_string() } else { format!("{value} {}", self.unit) };
+        let keys = set.clone();
         let mut s = rect()
             .a11y_id(a11y)
             .a11y_focusable(live)
@@ -238,7 +227,7 @@ impl Component for Typed {
             }
         };
         let side = |glyph: Icon, enabled: bool, to: i64, tip: String| {
-            let mut set = step_by.clone();
+            let set = step_by.clone();
             Side { glyph, enabled, tip, on_press: EventHandler::new(move |_| set(to)) }
         };
         let (up, down) = (step_by.clone(), step_by.clone());

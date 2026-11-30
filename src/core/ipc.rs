@@ -405,6 +405,7 @@ impl Server {
     }
 
     /// Whether `instance` is connected right now.
+    #[cfg(test)]
     pub fn is_connected(&self, instance: &str) -> bool {
         self.lock().links.contains_key(instance)
     }

@@ -243,11 +243,6 @@ impl Instance {
         self.dir().join("options.txt")
     }
 
-    /// Server list every game starts from; a game that saves its list replaces it.
-    pub fn servers_template(&self) -> PathBuf {
-        self.dir().join("servers.dat")
-    }
-
     /// Folder holding one game folder per account.
     pub fn games_dir(&self) -> PathBuf {
         games_dir(&self.dir())

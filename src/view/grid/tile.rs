@@ -23,7 +23,7 @@ use crate::view::kit::text::line;
 use crate::view::kit::tooltip::WithTip;
 use crate::view::kit::{held, use_theme};
 use crate::view::store::{Store, use_preview, use_store};
-use crate::view::theme::{Theme, control, font, frame, iconsize, radius, space};
+use crate::view::theme::{Theme, control, font, frame, iconsize, space};
 use crate::view::ui::Page;
 
 const DOUBLE: Duration = Duration::from_millis(450);
@@ -621,7 +621,7 @@ fn gray(handle: &ImageHandle) -> Option<ImageHandle> {
         return None;
     }
     let mut px = handle.bytes.to_vec();
-    for p in px.chunks_exact_mut(4) {
+    for p in px.as_chunks_mut::<4>().0 {
         let y = ((u32::from(p[0]) * 54 + u32::from(p[1]) * 183 + u32::from(p[2]) * 19) >> 8) as u8;
         p[..3].fill(y);
     }

@@ -3,7 +3,6 @@
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
@@ -48,8 +47,9 @@ pub struct Entry {
 
 impl Entry {
     /// An event that happens now; the reason is cut to a sane length.
+    #[cfg(test)]
     pub fn now(kind: Kind, server: Option<String>, reason: &str) -> Self {
-        Self::at(SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs()), kind, server, reason)
+        Self::at(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs()), kind, server, reason)
     }
 
     /// An event at `at` seconds since 1970; the reason is cut to a sane length.

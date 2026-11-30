@@ -100,9 +100,9 @@ impl Component for Select {
             let menu = if options.len() > frame::MENU_ROWS { Menu::under(items, anchor).searchable(tr("Suchen")) } else { Menu::over(items, anchor, space::S).dragged() };
             menu::open(ui, menu);
         };
-        let mut click = open.clone();
-        let mut tap = open.clone();
-        let mut keys = open;
+        let click = open.clone();
+        let tap = open.clone();
+        let keys = open;
         let value = self.options.get(chosen).cloned().unwrap_or_default();
         let mut s = rect()
             .a11y_id(a11y)

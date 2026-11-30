@@ -266,8 +266,7 @@ mod tests {
     }
 
     fn world() -> Model {
-        let mut m = Model::default();
-        m.batches = vec![Batch::new("Farm", "i"), Batch::new("Lobby", "i")];
+        let mut m = Model { batches: vec![Batch::new("Farm", "i"), Batch::new("Lobby", "i")], ..Model::default() };
         m.batches[0].id = "farm".into();
         m.batches[1].id = "lobby".into();
         for (key, batch, name, phase) in [

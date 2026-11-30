@@ -34,7 +34,7 @@ use freya::prelude::*;
 use uuid::Uuid;
 
 pub use self::icon::InstanceIcon;
-pub use self::play::{Hero, Mini, play_now};
+pub use self::play::{Hero, Mini};
 pub use self::title::{Tabs, Title};
 use self::inspector::Header;
 use super::commands::{Extra, Shortcut};
@@ -43,8 +43,8 @@ use super::kit::button::Button;
 use super::kit::text::{heading, secondary};
 use super::kit::{after, use_theme};
 use super::store::{Store, use_store};
-use super::theme::{frame, iconsize, space};
-use super::ui::{Filter, Page};
+use super::theme::{iconsize, space};
+use super::ui::Page;
 use crate::app::event::Event;
 use crate::app::model::{Game, Model, Phase};
 use crate::core::i18n::{tr, trf};
@@ -333,7 +333,7 @@ pub fn running_line(f: &Facts, since: Option<Instant>) -> Option<String> {
         (n, None) => trf("%lld laufen", &[&n]),
         (n, Some(up)) => trf("%1$lld laufen seit %2$@", &[&n, &up]),
     };
-    Some(if f.memory_mb > 0 { format!("{head} · {}", crate::ui::forms::memory_label(u32::try_from(f.memory_mb).unwrap_or(u32::MAX))) } else { head })
+    Some(if f.memory_mb > 0 { format!("{head} · {}", crate::app::forms::memory_label(u32::try_from(f.memory_mb).unwrap_or(u32::MAX))) } else { head })
 }
 
 /// "Minecraft 26.3 · Fabric · 12 Mods" for the toolbar, without what the name already says.
@@ -357,7 +357,7 @@ pub fn subtitle(made: &Instance) -> String {
 
 /// "26.3-rc1 · Vorabversion" for the version pickers; a release is just its id.
 pub fn version_text(v: &crate::core::versions::GameVersion) -> String {
-    crate::ui::versions::kind_label(v.kind).map_or_else(|| v.id.clone(), |k| format!("{} · {k}", v.id))
+    kind_label(v.kind).map_or_else(|| v.id.clone(), |k| format!("{} · {k}", v.id))
 }
 
 /// Notes when each running game started, so the page can say how long it runs. Lives in the shell, so leaving the
@@ -449,18 +449,6 @@ fn tab_body(t: &super::theme::Theme, store: Store, tab: Tab, f: Facts) -> Elemen
         Tab::Logs => logs::Logs { facts: f }.into_element(),
         Tab::Settings => settings::Settings { facts: f }.into_element(),
     }
-}
-
-fn moving(t: &super::theme::Theme, tab: Tab) -> Element {
-    rect()
-        .width(Size::fill())
-        .height(Size::fill())
-        .center()
-        .spacing(space::M)
-        .child(icon(t, tab.glyph(), iconsize::HERO, t.text3))
-        .child(heading(t, tab.label()))
-        .child(secondary(t, tr("Dieser Bereich zieht als Nächstes in die neue Oberfläche um.")))
-        .into_element()
 }
 
 fn gone(t: &super::theme::Theme, store: Store, loaded: bool) -> impl IntoElement {
@@ -592,6 +580,17 @@ pub fn use_extras(extras: Vec<Extra>) {
     latest.set_if_modified(extras);
     use_side_effect_with_deps(&ids, move |_| tab_extras.set(latest.peek().clone()));
     use_drop(move || tab_extras.set(Vec::new()));
+}
+
+fn kind_label(kind: crate::core::versions::Kind) -> Option<String> {
+    use crate::core::versions::Kind;
+    match kind {
+        Kind::Release => None,
+        Kind::Snapshot => Some(tr("Snapshot")),
+        Kind::PreRelease => Some(tr("Vorabversion")),
+        Kind::OldBeta => Some(tr("Alte Beta")),
+        Kind::OldAlpha => Some(tr("Alte Alpha")),
+    }
 }
 
 #[cfg(test)]

@@ -914,8 +914,7 @@ mod tests {
         packet.i32(0).i32(0).varint(0).bytes(&data.0).varint(0);
         packet.varint(1).u8(2).varint(0).varint(0).varint(1).u8(2);
         packet.varint(1).bytes(&sky).varint(0);
-        let mut w = World::default();
-        w.dimension = Dimension { floor: 0, height: 16 };
+        let mut w = World { dimension: Dimension { floor: 0, height: 16 }, ..World::default() };
         w.chunk(&mut In::new(&packet.0), (0, 0)).unwrap();
         let kept = cells(&w.snapshot(0.0, 0.0, 0).chunks[0].1, w.dimension).unwrap();
         assert_eq!(kept.len(), 1);
@@ -939,8 +938,7 @@ mod tests {
         packet.i32(0).i32(0).varint(0).bytes(&air.0).varint(0);
         packet.varint(1).u8(2).varint(0).varint(0).varint(0);
         packet.varint(1).bytes(&sky).varint(0);
-        let mut w = World::default();
-        w.dimension = Dimension { floor: 0, height: 32 };
+        let mut w = World { dimension: Dimension { floor: 0, height: 32 }, ..World::default() };
         w.chunk(&mut In::new(&packet.0), (0, 0)).unwrap();
         let mut torch = vec![0u8; 2048];
         torch[1] = 0xE0;
@@ -1050,7 +1048,7 @@ mod tests {
         assert_eq!(relit[0].1.block.keys().copied().collect::<Vec<_>>(), [3, 4]);
         let mut all = light_update(-3, -1, &[], &[0xFF, 0xFF, 0x03], 0, 18);
         w.light(&mut In::new(&all)).unwrap();
-        all.truncate(0);
+        all.clear();
         assert_eq!(w.snapshot(-40.0, -10.0, 0).relit[0].1.block.len(), 18);
     }
 
@@ -1062,8 +1060,7 @@ mod tests {
         assert!(lights(&region.0, 2).is_err());
         let mut packet = Out::default();
         packet.i32(0).i32(0).varint(0).bytes(&[]).varint(0).raw(&vec![0; most_light(1) + 1]);
-        let mut w = World::default();
-        w.dimension = Dimension { floor: 0, height: 16 };
+        let mut w = World { dimension: Dimension { floor: 0, height: 16 }, ..World::default() };
         w.chunk(&mut In::new(&packet.0), (0, 0)).unwrap();
         let kept = inflate(&w.chunks[&(0, 0)]).unwrap();
         assert!(split(&kept).unwrap().1.is_empty(), "light past what the dimension can have is dropped, the chunk is kept");

@@ -38,18 +38,6 @@ fn saving() -> MutexGuard<'static, ()> {
     SAVING.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// Counts how often the connection came back; views observe it to retry what failed without one.
-#[derive(Default)]
-pub struct Back(pub u64);
-
-impl gpui_kit::Global for Back {}
-
-/// Tells every observing view that the connection is back.
-pub fn network_back(cx: &mut gpui_kit::App) {
-    let next = cx.try_global::<Back>().map_or(0, |b| b.0) + 1;
-    cx.set_global(Back(next));
-}
-
 fn is_stale(e: &anyhow::Error) -> bool {
     e.chain().any(|c| c.to_string().contains("changed by another Manycraft"))
 }
@@ -177,7 +165,7 @@ pub fn sign_in(proxy: Option<String>, expected: Option<Uuid>, via: Via, cancel: 
 
 fn window_request() -> webauth::Request {
     use crate::core::i18n::tr;
-    webauth::Request { url: webauth::authorize_url(), title: tr("Mit Microsoft anmelden"), browser_label: tr("Im Browser öffnen"), quiet: drive::dir().is_some(), near: super::native::center() }
+    webauth::Request { url: webauth::authorize_url(), title: tr("Mit Microsoft anmelden"), browser_label: tr("Im Browser öffnen"), quiet: drive::dir().is_some(), near: crate::core::manager_window::center() }
 }
 
 fn in_window(flow: &auth::Flow, cancel: &AtomicBool, send: &impl Fn(SignIn)) -> Result<Next> {
@@ -370,16 +358,6 @@ pub fn add_offline_many(names: &[String], proxy: Option<String>) -> Result<Vec<A
         }
         account::save(&accounts)?;
         Ok(added)
-    })
-}
-
-/// Replaces the proxy of account `id`; `None` removes it.
-pub fn set_proxy(id: Uuid, proxy: Option<String>) -> Result<()> {
-    saved(|| {
-        let mut accounts = account::load()?;
-        let account = accounts.iter_mut().find(|a| a.id == id).ok_or_else(|| gone(crate::core::i18n::tr("Diesen Account gibt es nicht mehr.")))?;
-        account.proxy.clone_from(&proxy);
-        account::save(&accounts)
     })
 }
 

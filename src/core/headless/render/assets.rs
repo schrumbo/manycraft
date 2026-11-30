@@ -54,7 +54,7 @@ impl Texture {
                     let mut px = [0u8; 4];
                     for c in 0..3 {
                         let sum: u32 = four.iter().map(|p| u32::from(p[c]) * u32::from(p[3])).sum();
-                        px[c] = if alpha == 0 { (four.iter().map(|p| u32::from(p[c])).sum::<u32>() / 4) as u8 } else { (sum / alpha) as u8 };
+                        px[c] = sum.checked_div(alpha).unwrap_or_else(|| four.iter().map(|p| u32::from(p[c])).sum::<u32>() / 4) as u8;
                     }
                     px[3] = (alpha / 4) as u8;
                     next.push(px);

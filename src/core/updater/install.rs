@@ -160,11 +160,10 @@ pub fn cli(args: &[String]) -> i32 {
     if let Err(e) = &result {
         note(&dir, &format!("{} {} failed: {e:#}", if plan.rollback { "going back to" } else { "updating to" }, plan.version));
     }
-    if plan.relaunch && ended {
-        if let Err(e) = relaunch(plan.kind, &plan.target) {
+    if plan.relaunch && ended
+        && let Err(e) = relaunch(plan.kind, &plan.target) {
             note(&dir, &format!("cannot start Manycraft again: {e:#}"));
         }
-    }
     i32::from(result.is_err())
 }
 
@@ -672,11 +671,10 @@ pub fn running_alone() -> bool {
 /// Records that the running `current` works.
 pub fn mark_proven(current: &str) {
     let dir = super::dir();
-    if load_fresh(&dir, current) {
-        if let Err(e) = edit(&dir, |s| proven(s, current)) {
+    if load_fresh(&dir, current)
+        && let Err(e) = edit(&dir, |s| proven(s, current)) {
             eprintln!("update: {e:#}");
         }
-    }
 }
 
 fn load_fresh(dir: &Path, current: &str) -> bool {

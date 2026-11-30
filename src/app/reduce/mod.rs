@@ -22,7 +22,7 @@ use super::effect::{Effect, Redraw};
 use super::event::{Event, Report};
 use super::model::{Game, Model, Phase};
 use super::phase::{self, Why};
-use crate::core::ipc::{ChatKind, FromMod};
+use crate::core::ipc::FromMod;
 use crate::core::settings::Settings;
 
 pub use notify::attention_batch;
@@ -379,6 +379,7 @@ pub(crate) mod testing {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::ipc::ChatKind;
 
     #[test]
     fn the_same_seed_draws_the_same_jitter() {

@@ -8,7 +8,6 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 use image::{ImageFormat, Rgba, RgbaImage};
 use serde::{Deserialize, Serialize};
-use sha1::{Digest, Sha1};
 use uuid::Uuid;
 
 use super::{net, paths};
@@ -18,7 +17,6 @@ const TEXTURES: &str = "https://textures.minecraft.net/texture/";
 const MAX_BODY: u64 = 1 << 20;
 /// Largest skin file accepted, in bytes.
 pub const MAX_PNG: u64 = 256 << 10;
-const KEPT: usize = 6;
 /// Width of a front or back view in skin pixels.
 pub const VIEW_W: u32 = 16;
 /// Height of a front or back view in skin pixels.
@@ -434,11 +432,6 @@ pub fn recent(account: Uuid) -> Vec<Recent> {
     recent_in(&recent_dir(account))
 }
 
-/// Keeps `png` as the newest of `account`'s recent skins; an older copy of the same file moves to the front.
-pub fn remember(account: Uuid, png: &[u8], model: Model) -> Result<()> {
-    remember_in(&recent_dir(account), png, model)
-}
-
 fn valid_file(name: &str) -> bool {
     name.len() == 44 && name.ends_with(".png") && name[..40].bytes().all(|b| b.is_ascii_hexdigit())
 }
@@ -451,38 +444,12 @@ fn recent_in(dir: &Path) -> Vec<Recent> {
     read_index(dir).into_iter().map(|k| Recent { path: dir.join(k.file), model: k.model }).filter(|r| r.path.is_file()).collect()
 }
 
-fn remember_in(dir: &Path, png: &[u8], model: Model) -> Result<()> {
-    let pixels = image::load_from_memory_with_format(png, ImageFormat::Png).map(|i| i.into_rgba8());
-    let digest = match &pixels {
-        Ok(image) => Sha1::new().chain_update(image.width().to_le_bytes()).chain_update(image.height().to_le_bytes()).chain_update(image.as_raw()).finalize(),
-        Err(_) => Sha1::digest(png),
-    };
-    let hash: String = digest.iter().map(|b| format!("{b:02x}")).collect();
-    let file = format!("{hash}.png");
-    std::fs::create_dir_all(dir).with_context(|| format!("cannot create {}", dir.display()))?;
-    let path = dir.join(&file);
-    if !path.is_file() {
-        net::write_atomic(&path, png)?;
-    }
-    let mut kept = read_index(dir);
-    kept.retain(|k| k.file != file && dir.join(&k.file).is_file());
-    kept.insert(0, Kept { file, model });
-    let dropped = kept.split_off(kept.len().min(KEPT));
-    net::write_atomic(&dir.join("recent.json"), &serde_json::to_vec_pretty(&kept)?)?;
-    for gone in dropped.iter().filter(|g| !kept.iter().any(|k| k.file == g.file)) {
-        let _ = std::fs::remove_file(dir.join(&gone.file));
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use std::collections::{HashMap, VecDeque};
     use std::io::{BufRead, BufReader, Read, Write};
     use std::net::TcpListener;
     use std::sync::{Arc, Mutex};
-
-    use image::ImageEncoder;
 
     use super::*;
 
@@ -575,7 +542,7 @@ mod tests {
         let good = dir.path().join("good.png");
         std::fs::write(&good, skin(64, 32)).unwrap();
         let (bytes, image) = read_png(&good).unwrap();
-        assert_eq!((bytes.len() > 0, image.height()), (true, 32));
+        assert_eq!((!bytes.is_empty(), image.height()), (true, 32));
         let big = dir.path().join("big.png");
         std::fs::write(&big, vec![0; MAX_PNG as usize + 1]).unwrap();
         assert_eq!(read_png(&big).unwrap_err().downcast_ref::<SkinError>(), Some(&SkinError::TooLarge));
@@ -796,38 +763,16 @@ mod tests {
         assert_eq!(guess_model(&RgbaImage::new(64, 32)), Model::Classic);
     }
 
-    #[test]
-    fn the_same_picture_in_another_encoding_is_kept_once() {
-        let dir = tempfile::tempdir().unwrap();
-        let image = RgbaImage::from_pixel(64, 64, Rgba([3, 4, 5, 255]));
-        let plain = png(&image).unwrap();
-        let mut other = Vec::new();
-        image::codecs::png::PngEncoder::new_with_quality(&mut other, image::codecs::png::CompressionType::Best, image::codecs::png::FilterType::Paeth).write_image(image.as_raw(), 64, 64, image::ExtendedColorType::Rgba8).unwrap();
-        assert_ne!(plain, other);
-        remember_in(dir.path(), &plain, Model::Classic).unwrap();
-        remember_in(dir.path(), &other, Model::Slim).unwrap();
-        let kept = recent_in(dir.path());
-        assert_eq!((kept.len(), kept[0].model), (1, Model::Slim));
-    }
 
     #[test]
-    fn recent_skins_keep_the_newest_six_without_doubles() {
+    fn recent_skins_list_only_kept_files_inside_their_folder() {
         let dir = tempfile::tempdir().unwrap();
-        let skins: Vec<Vec<u8>> = (0..8u8).map(|n| png(&RgbaImage::from_pixel(64, 64, Rgba([n, 0, 0, 255]))).unwrap()).collect();
-        for s in &skins {
-            remember_in(dir.path(), s, Model::Classic).unwrap();
-        }
-        let kept = recent_in(dir.path());
-        assert_eq!(kept.len(), KEPT);
-        assert_eq!(std::fs::read(&kept[0].path).unwrap(), skins[7]);
-        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), KEPT + 1);
-        remember_in(dir.path(), &skins[3], Model::Slim).unwrap();
-        let kept = recent_in(dir.path());
-        assert_eq!((kept.len(), kept[0].model), (KEPT, Model::Slim));
-        assert_eq!(std::fs::read(&kept[0].path).unwrap(), skins[3]);
-        assert_eq!(std::fs::read(&kept[1].path).unwrap(), skins[7]);
-        std::fs::remove_file(&kept[1].path).unwrap();
-        assert_eq!(recent_in(dir.path()).len(), KEPT - 1);
+        let (kept, gone) = (format!("{}.png", "a".repeat(40)), format!("{}.png", "b".repeat(40)));
+        std::fs::write(dir.path().join(&kept), b"png").unwrap();
+        std::fs::write(dir.path().join("recent.json"), format!(r#"[{{"file":"{kept}","model":"slim"}},{{"file":"{gone}","model":"classic"}}]"#)).unwrap();
+        let recent = recent_in(dir.path());
+        assert_eq!((recent.len(), recent[0].model), (1, Model::Slim));
+        assert_eq!(recent[0].path, dir.path().join(&kept));
         std::fs::write(dir.path().join("recent.json"), r#"[{"file":"../../evil.png","model":"slim"}]"#).unwrap();
         assert!(recent_in(dir.path()).is_empty());
         assert!(recent_in(&dir.path().join("none")).is_empty());

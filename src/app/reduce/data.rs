@@ -287,7 +287,7 @@ mod tests {
         let stranger = Adoption { key: "solo-of-deleted-account".into(), batch: None, instance: instance.clone(), account: uuid::Uuid::from_u128(99), pid: 3, plain: false, headless: false };
         let fx = adopt(&mut m, &s, vec![Adoption { key: key.clone(), batch: Some(batch), instance, account, pid: 1, plain: false, headless: false }, gone, stranger]);
         let Some(Effect::Settle { placed, dropped }) = fx.iter().find(|e| matches!(e, Effect::Settle { .. })) else { panic!("no settle") };
-        assert_eq!(placed, &[key.clone()]);
+        assert_eq!(placed, std::slice::from_ref(&key));
         assert_eq!(dropped, &["removed-member", "solo-of-deleted-account"]);
         assert!(!m.games.contains_key("removed-member") && !m.session.pids.contains_key("removed-member"));
     }

@@ -8,8 +8,8 @@ use crate::core::i18n::{tr, trf};
 use crate::core::batch::ModRef;
 use crate::core::instance::{Instance, Loader};
 use crate::core::options::{Gpu, LaunchOptions, Renderer, WindowSize};
-use crate::ui::forms;
-use crate::ui::remote::{self, InstanceEdit};
+use crate::app::forms;
+use crate::app::remote::{self, InstanceEdit};
 use crate::view::kit::{off_ui, toast};
 use crate::view::store::Store;
 
@@ -159,12 +159,6 @@ pub fn pending_options(store: Store, id: &str, saved: &LaunchOptions) -> LaunchO
         }
     }
     now
-}
-
-/// Whether instance `id` has a change waiting or running.
-pub fn pending(store: Store, id: &str) -> bool {
-    let nav = store.ui.instance;
-    nav.queue.peek().iter().chain(nav.saving.peek().iter()).any(|(i, _)| i == id)
 }
 
 async fn pump(store: Store) {

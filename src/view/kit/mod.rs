@@ -206,6 +206,7 @@ impl Bounds {
     }
 
     /// Whether `(x, y)` lies inside.
+    #[cfg_attr(not(any(windows, test)), expect(dead_code))]
     pub fn contains(&self, x: f32, y: f32) -> bool {
         x >= self.x && y >= self.y && x < self.x + self.w && y < self.y + self.h
     }

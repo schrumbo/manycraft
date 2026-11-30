@@ -70,7 +70,7 @@ fn moved(typed: &str, steps: Steps, up: bool) -> u32 {
 impl Component for Memory {
     fn render(&self) -> impl IntoElement {
         let t = use_theme();
-        let mut text = self.text;
+        let text = self.text;
         let field = Field::new(self.id.clone(), text).placeholder(self.placeholder.clone()).width(Size::px(FIELD)).disabled(self.disabled.clone());
         let field = match self.on_submit.clone() {
             Some(submit) => field.on_submit(move |s| submit.call(s)),

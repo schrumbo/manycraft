@@ -70,7 +70,7 @@ impl Component for Header {
         let mut hovered = use_state(|| false);
         let spot = use_spot(&format!("grid.group.{}", self.id), "button", &self.name, true);
         let id = self.id.clone();
-        let mut toggle = move || {
+        let toggle = move || {
             let mut folded = store.ui.grid_view.folded;
             let mut set = folded.peek().clone();
             if !set.remove(&id) {

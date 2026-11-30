@@ -1,6 +1,5 @@
 //! What the server of a connection-only account shows about its player: health and food, the players near it, and its death.
 
-use std::collections::VecDeque;
 use std::time::Duration;
 
 use super::super::effect::{Effect, Redraw};
@@ -77,7 +76,7 @@ pub(super) fn died(m: &mut Model, env: &Env, key: &str, fx: &mut Fx) -> bool {
     let (server, reason) = (server.clone(), reason.clone());
     let wants = m.batch(&g.batch_id).is_some_and(|b| b.unattended().after_death == AfterDeath::Respawn);
     note(m, env, fx, key, Kind::Died, server, &reason);
-    let deaths = m.session.deaths.entry(key.to_owned()).or_insert_with(VecDeque::new);
+    let deaths = m.session.deaths.entry(key.to_owned()).or_default();
     deaths.push_back(env.now);
     while deaths.front().is_some_and(|at| env.now.saturating_duration_since(*at) > DEATH_WINDOW) {
         deaths.pop_front();

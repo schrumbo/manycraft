@@ -144,7 +144,7 @@ pub fn jar_path(mods: &Path, file: &str) -> PathBuf {
 }
 
 fn stat(found: &Found, mods: &Path) -> Option<Disk> {
-    let actual = found.on.as_ref().or_else(|| found.off.as_ref())?;
+    let actual = found.on.as_ref().or(found.off.as_ref())?;
     let meta = std::fs::metadata(actual).ok()?;
     let updated = meta.modified().ok();
     Some(Disk { key: (mods.join(&found.name), meta.len(), updated.unwrap_or(UNIX_EPOCH)), actual: actual.clone(), added: meta.created().ok().or(updated), updated })

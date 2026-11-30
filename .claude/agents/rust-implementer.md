@@ -14,7 +14,7 @@ Implement exactly the spec, nothing beyond it.
 - Handle errors at their source; no `unwrap` outside tests; no panics on user data, including non-UTF-8 and non-ASCII input.
 - Check with `cargo check` while working and `.claude/bin/gate` at the end. Fix what it reports.
 - If the spec is wrong or blocked, stop and say so instead of improvising.
-- For anything under `src/ui`, read `~/.claude/skills/app-polish/references/feel.md` first and build every state, not only the happy path.
+- For anything under `src/view`, read `~/.claude/skills/app-polish/references/feel.md` first and build every state, not only the happy path.
 - Do not commit.
 
 Report in at most five lines: what changed, gate result, anything unresolved.

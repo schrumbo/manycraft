@@ -213,7 +213,9 @@ mod tests {
 
     use super::*;
 
-    fn pair(threshold: Option<usize>, key: Option<[u8; 16]>) -> (Writer<Vec<u8>>, impl Fn(Vec<u8>) -> Reader<Cursor<Vec<u8>>>) {
+    type Feed = Reader<Cursor<Vec<u8>>>;
+
+    fn pair(threshold: Option<usize>, key: Option<[u8; 16]>) -> (Writer<Vec<u8>>, impl Fn(Vec<u8>) -> Feed) {
         let mut w = Writer::new(Vec::new());
         w.compress(threshold);
         if let Some(k) = key {

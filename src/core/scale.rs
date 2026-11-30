@@ -17,8 +17,6 @@ pub mod radius {
     pub const SMALL: f32 = 4.;
     /// Buttons, inputs, nested rows.
     pub const INNER: f32 = 6.;
-    /// Chips and inline controls.
-    pub const CONTROL: f32 = 8.;
     /// Cards, tiles, grouped containers.
     pub const CARD: f32 = 12.;
     /// Capsules and circles.
@@ -84,8 +82,6 @@ pub mod motion {
     pub const FAST: Duration = Duration::from_millis(120);
     /// Reveals, sheets.
     pub const MEDIUM: Duration = Duration::from_millis(180);
-    /// Elements travelling across the window.
-    pub const SLOW: Duration = Duration::from_millis(240);
 
     static REDUCED: AtomicU8 = AtomicU8::new(0);
 

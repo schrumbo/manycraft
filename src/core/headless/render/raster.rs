@@ -285,8 +285,8 @@ impl Target {
                 let up = p[0] * vertical[0] + p[1] * vertical[1] + p[2] * vertical[2];
                 let flat = ((p[0] * p[0] + p[1] * p[1] + p[2] * p[2]) - up * up).max(0.0).sqrt();
                 let f = ramp(flat.max(up.abs()), fog.start, fog.end).max(ramp((p[0] * p[0] + p[1] * p[1] + p[2] * p[2]).sqrt(), fog.sphere[0], fog.sphere[1]));
-                for k in 0..3 {
-                    rgb[k] += (fog.color[k] - rgb[k]) * f;
+                for (c, fc) in rgb.iter_mut().zip(fog.color) {
+                    *c += (fc - *c) * f;
                 }
                 if mode == Transparency::Translucent {
                     let dst = &mut self.color[i];

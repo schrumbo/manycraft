@@ -4,7 +4,7 @@ use super::list::{self, Data};
 use super::{Ctx, Live};
 use crate::core::content::{self, Answer, Bisect, Outcome};
 use crate::core::i18n::{tr, trf};
-use crate::ui::forms::{self, Problem};
+use crate::app::forms::{self, Problem};
 use crate::view::icons::{Icon, icon};
 use crate::view::kit::button::Button;
 use crate::view::kit::sheet;

@@ -191,12 +191,11 @@ impl Crowd {
             r.bool()?;
         }
         let turn = if rotation { Some((angle(r.u8()?), angle(r.u8()?))) } else { None };
-        if let Some(mob) = mob {
-            if let Some((yaw, pitch)) = turn {
+        if let Some(mob) = mob
+            && let Some((yaw, pitch)) = turn {
                 mob.yaw = yaw;
                 mob.pitch = pitch;
             }
-        }
         Ok(())
     }
 
@@ -526,7 +525,7 @@ fn display(common: &mut Display, kind: &mut DisplayKind, index: u8, value: Meta)
         (_, c::DATA_LEFT_ROTATION_ID, Meta::Quat(q)) => common.left_rotation = q,
         (_, c::DATA_RIGHT_ROTATION_ID, Meta::Quat(q)) => common.right_rotation = q,
         (_, c::DATA_BILLBOARD_RENDER_CONSTRAINTS_ID, Meta::Byte(b)) => common.billboard = b.min(3),
-        (_, c::DATA_BRIGHTNESS_OVERRIDE_ID, Meta::Int(v)) => common.brightness = (v >= 0).then(|| ((v >> 20 & 15) as u8, (v >> 4 & 15) as u8)),
+        (_, c::DATA_BRIGHTNESS_OVERRIDE_ID, Meta::Int(v)) => common.brightness = (v >= 0).then_some(((v >> 20 & 15) as u8, (v >> 4 & 15) as u8)),
         (_, c::DATA_VIEW_RANGE_ID, Meta::Float(f)) => common.view_range = f,
         (_, c::DATA_SHADOW_RADIUS_ID, Meta::Float(f)) => common.shadow_radius = f,
         (_, c::DATA_SHADOW_STRENGTH_ID, Meta::Float(f)) => common.shadow_strength = f,

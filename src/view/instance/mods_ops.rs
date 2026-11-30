@@ -13,7 +13,7 @@ use crate::core::content::{self, Outcome, Trashed};
 use crate::core::i18n::{tr, trf};
 use crate::core::instance::Instance;
 use crate::core::modrinth::Kind;
-use crate::ui::forms::{self, Problem};
+use crate::app::forms::{self, Problem};
 use crate::view::commands::{Extra, Shortcut};
 use crate::view::icons::Icon;
 use crate::view::kit::menu::{self, Item, Menu};

@@ -17,7 +17,9 @@ pub fn run(args: &[String]) -> Option<i32> {
     Some(run(rest))
 }
 
-const COMMANDS: [(&str, fn(&[String]) -> i32); 16] = [
+type Command = (&'static str, fn(&[String]) -> i32);
+
+const COMMANDS: [Command; 16] = [
     ("login", super::auth::cli),
     ("launch", super::launch::cli),
     ("batch", super::fleet::cli),

@@ -155,6 +155,7 @@ pub fn attention(count: usize) {
 }
 
 /// How far outside every screen a driven window goes.
+#[cfg(windows)]
 const AWAY: i32 = 12_000;
 
 /// Remembers the native handle of the manager window.

@@ -233,7 +233,7 @@ fn vec3(v: Option<&Value>) -> Option<[f32; 3]> {
     Some([a.first()?.as_f64()? as f32, a.get(1)?.as_f64()? as f32, a.get(2)?.as_f64()? as f32])
 }
 
-fn texture<'a>(chain: &[&'a Value], name: &str) -> Option<String> {
+fn texture(chain: &[&Value], name: &str) -> Option<String> {
     let mut name = name.to_string();
     for _ in 0..MAX_PARENTS {
         let Some(key) = name.strip_prefix('#') else { return Some(strip(&name).to_string()) };
@@ -389,8 +389,8 @@ fn rewind(pos: &mut [[f32; 3]; 4], uv: &mut [[f32; 2]; 4], facing: Dir) {
         }
     }
     let want = facing.corners(lo, hi);
-    for k in 0..4 {
-        if let Some(found) = (k..4).find(|&i| pos[i] == want[k]) {
+    for (k, w) in want.iter().enumerate() {
+        if let Some(found) = (k..4).find(|&i| pos[i] == *w) {
             pos.swap(k, found);
             uv.swap(k, found);
         }

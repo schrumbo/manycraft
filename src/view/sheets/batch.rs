@@ -14,8 +14,8 @@ use crate::core::companion;
 use crate::core::i18n::{tr, trf};
 use crate::core::instance::{Instance, Loader};
 use crate::core::options::MEMORY_FLOOR_MB;
-use crate::ui::forms::{self, Problem};
-use crate::ui::remote::{self, BatchEdit, InstancePick};
+use crate::app::forms::{self, Problem};
+use crate::app::remote::{self, BatchEdit, InstancePick};
 use crate::view::commands::{Want, want};
 use crate::view::drive::use_spot;
 use crate::view::instance::memory::{Memory, Steps};
@@ -26,7 +26,6 @@ use crate::view::kit::group::{Line, group};
 use crate::view::kit::field::{Field, typing};
 use crate::view::kit::segmented::{Segment, Segmented};
 use crate::view::kit::select::Select;
-use crate::view::kit::stepper::Stepper;
 use crate::view::kit::sheet::{self, Card, Primary};
 use crate::view::kit::spinner;
 use crate::view::kit::switch::Switch;
@@ -683,11 +682,10 @@ impl Component for BatchSheet {
         let proxied = store.model.read().accounts.iter().filter(|a| a.proxy.is_some() && chosen.contains(&a.id)).count();
         let game = instance.as_deref().and_then(|id| store.model.read().instance(id).map(|i| i.game_version.clone())).unwrap_or_else(|| version.clone());
 
-        if *flow.asking.read() && editing {
-            if let Some(batch) = &self.original {
+        if *flow.asking.read() && editing
+            && let Some(batch) = &self.original {
                 return confirm_card(flow, batch.clone(), running);
             }
-        }
 
         let instance_lock = if running { Some(tr("Stoppe zuerst die laufenden Spiele.")) } else { lock.clone() };
         let mut rows = vec![unattended::mode_line(&t, flow.unattended, &game, &instance_lock, proxied).into_element()];

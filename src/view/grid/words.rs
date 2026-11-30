@@ -170,7 +170,7 @@ pub fn moments(key: &str, m: &Model) -> Vec<Moment> {
 
 /// When `at`, seconds since 1970, was: the time today, otherwise the day.
 pub fn when(at: u64) -> String {
-    crate::ui::instance_files::when(i64::try_from(at).unwrap_or(i64::MAX))
+    crate::app::forms::when(i64::try_from(at).unwrap_or(i64::MAX))
 }
 
 /// "seit 14:02": when game `key` last got onto its server, as a clock time, which never ticks.
@@ -219,7 +219,7 @@ pub fn fits(g: &Game, show: Show) -> bool {
 
 /// "Startet 12/200 · 3 warten auf Arbeitsspeicher".
 pub fn run_line(run: &Run) -> String {
-    crate::ui::model::run_line(run)
+    crate::app::model::run_line(run)
 }
 
 /// "Server weg seit 14:10 · 48 verbinden sich neu · 2 haben aufgegeben", led by the batch name when `named`.

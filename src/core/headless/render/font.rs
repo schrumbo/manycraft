@@ -252,7 +252,7 @@ impl Font {
         let offset = if shadow { 1.0 } else { 0.0 };
         for run in runs {
             let rgb = run.color.unwrap_or(color & 0xFF_FFFF);
-            let rgb = if shadow { ((rgb >> 16 & 0xFF) / 4) << 16 | ((rgb >> 8 & 0xFF) / 4) << 8 | (rgb & 0xFF) / 4 } else { rgb };
+            let rgb = if shadow { ((rgb >> 16 & 0xFF) / 4) << 16 | ((rgb >> 8 & 0xFF) / 4) << 8 | ((rgb & 0xFF) / 4) } else { rgb };
             let paint = [(rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8, alpha];
             for c in run.text.chars() {
                 if c == '\n' {
@@ -342,7 +342,7 @@ pub fn fill(image: &mut RgbaImage, x0: i32, y0: i32, x1: i32, y1: i32, src: [u8;
 pub fn blend(dst: &mut Rgba<u8>, src: [u8; 4]) {
     let a = u32::from(src[3]);
     if a == 255 {
-        *dst = Rgba([src[0], src[1], src[2], 255.max(dst.0[3])]);
+        *dst = Rgba([src[0], src[1], src[2], 255]);
         return;
     }
     let below = u32::from(dst.0[3]) * (255 - a);
@@ -350,8 +350,8 @@ pub fn blend(dst: &mut Rgba<u8>, src: [u8; 4]) {
     if out == 0 {
         return;
     }
-    for c in 0..3 {
-        dst.0[c] = ((u32::from(src[c]) * a * 255 + u32::from(dst.0[c]) * below + out / 2) / out) as u8;
+    for (d, s) in dst.0.iter_mut().zip(src).take(3) {
+        *d = ((u32::from(s) * a * 255 + u32::from(*d) * below + out / 2) / out) as u8;
     }
     dst.0[3] = ((out + 127) / 255).min(255) as u8;
 }

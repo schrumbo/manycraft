@@ -15,16 +15,15 @@ use crate::core::launchers::{Found, Take};
 use crate::core::modrinth::Filter;
 use crate::app::meter::{Meter, Unit};
 use crate::core::mrpack::{self, Phase, Refused};
-use crate::ui::catalog;
-use crate::ui::remote;
-use crate::view::drive::use_spot;
+use crate::app::catalog;
+use crate::app::remote;
 use crate::view::icons::{Icon, icon};
 use crate::view::kit::button::Button;
 use crate::view::kit::progress::Wait;
-use crate::view::kit::{after, toast, use_theme};
-use crate::ui::forms::explain_as;
-use crate::view::store::{Store, use_store};
-use crate::view::theme::{Theme, control, font, frame, iconsize, motion, space};
+use crate::view::kit::{after, toast};
+use crate::app::forms::explain_as;
+use crate::view::store::Store;
+use crate::view::theme::{Theme, frame, motion, space};
 use crate::view::ui::Page;
 
 static NEXT: AtomicU64 = AtomicU64::new(1);
@@ -334,16 +333,10 @@ fn is_cancelled(e: &anyhow::Error) -> bool {
     e.chain().any(|c| c.downcast_ref::<Refused>() == Some(&Refused::Cancelled))
 }
 
-fn local_io(e: &anyhow::Error) -> bool {
-    let io = e.chain().find_map(|c| c.downcast_ref::<std::io::Error>());
-    let network = e.chain().any(|c| c.downcast_ref::<ureq::Error>().is_some()) || ["cannot download", "cannot look the mods up", "cannot find the Fabric loader"].iter().any(|m| format!("{e:#}").contains(m));
-    io.is_some_and(|i| !matches!(i.kind(), std::io::ErrorKind::PermissionDenied | std::io::ErrorKind::StorageFull)) && !network
-}
-
 pub(crate) fn explain(label: &str, e: &anyhow::Error) -> String {
     let Some(refused) = e.chain().find_map(|c| c.downcast_ref::<Refused>()) else {
         let what = trf("„%@“ wurde nicht installiert.", &[&label]);
-        return if local_io(e) { format!("{what} {}", tr("Die Datei ist beschädigt oder lässt sich nicht lesen.")) } else { explain_as(what, e).text };
+        return if crate::app::forms::local_io(e) { format!("{what} {}", tr("Die Datei ist beschädigt oder lässt sich nicht lesen.")) } else { explain_as(what, e).text };
     };
     match refused {
         Refused::NotAPack => trf("„%@“ ist kein Modpack von Modrinth. Wähle eine .mrpack-Datei.", &[&label]),

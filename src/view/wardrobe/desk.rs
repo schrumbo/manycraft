@@ -334,7 +334,7 @@ impl Desk {
                     lane.prune();
                 });
                 if !watched {
-                    let text = refused.map_or_else(|| done_text(asked.0, asked.1), |text| text);
+                    let text = refused.unwrap_or_else(|| done_text(asked.0, asked.1));
                     toast::show(self.store.ui, format!("{}: {text}", account.name), None);
                 }
                 if asked.0 {

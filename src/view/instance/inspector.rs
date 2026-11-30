@@ -1,11 +1,11 @@
 use freya::prelude::*;
 
-use super::{Facts, actions, links, use_minute};
+use super::{Facts, actions, links};
 use crate::core::companion;
 use crate::core::i18n::{tr, trf};
 use crate::core::install;
 use crate::core::instance::{Instance, Loader};
-use crate::ui::remote;
+use crate::app::remote;
 use crate::view::commands::Shortcut;
 use crate::view::drive::use_spot;
 use crate::view::icons::{Icon, icon};
@@ -52,10 +52,6 @@ fn status(t: &Theme, store: Store, f: &Facts, id: &str) -> (Color, String) {
 
 fn status_line(t: &Theme, color: Color, text: String) -> impl IntoElement {
     rect().horizontal().cross_align(Alignment::Center).spacing(space::XS + space::XXS).child(dot(color)).child(line(t, text, font::CALLOUT, t.text2).max_lines(1).text_overflow(TextOverflow::Ellipsis))
-}
-
-fn status_row(t: &Theme, color: Color, text: String) -> Element {
-    rect().child(status_line(t, color, text)).into_element()
 }
 
 fn batch_links(t: &Theme, batches: &[(String, String)]) -> Option<Element> {

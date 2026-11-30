@@ -3195,7 +3195,8 @@ mod tests {
 
     #[test]
     fn child_processes_report_exit_and_can_be_killed() {
-        let (quick, long): ((&str, &[&str]), (&str, &[&str])) =
+        type Cmd = (&'static str, &'static [&'static str]);
+        let (quick, long): (Cmd, Cmd) =
             if cfg!(windows) { (("cmd", &["/C", "exit 7"]), ("ping", &["-n", "30", "127.0.0.1"])) } else { (("sh", &["-c", "exit 7"]), ("sleep", &["30"])) };
         let mut done = Command::new(quick.0).args(quick.1).stdout(Stdio::null()).spawn().unwrap();
         assert_eq!(Process::wait(&mut done).unwrap(), Some(7));
@@ -3530,10 +3531,10 @@ mod tests {
         proxied.proxy = Some("socks5://10.1.1.1:1080".into());
         let name = name_stand_in("s").unwrap();
         let online = || false;
-        assert_eq!(server_addresses(None, &[direct.clone()], found, online).unwrap(), []);
-        assert_eq!(server_addresses(Some("s"), &[direct.clone()], found, online).unwrap(), [addr, name]);
-        assert!(server_addresses(Some("s"), &[direct.clone()], missing, online).is_err());
-        assert_eq!(server_addresses(Some("s"), &[direct.clone()], missing, || true).unwrap(), [name]);
+        assert_eq!(server_addresses(None, std::slice::from_ref(&direct), found, online).unwrap(), []);
+        assert_eq!(server_addresses(Some("s"), std::slice::from_ref(&direct), found, online).unwrap(), [addr, name]);
+        assert!(server_addresses(Some("s"), std::slice::from_ref(&direct), missing, online).is_err());
+        assert_eq!(server_addresses(Some("s"), std::slice::from_ref(&direct), missing, || true).unwrap(), [name]);
         assert_eq!(server_addresses(Some("s"), &[direct.clone(), proxied.clone()], found, online).unwrap(), [addr, name]);
         assert_eq!(server_addresses(Some("s"), &[direct, proxied.clone()], missing, online).unwrap(), [name]);
         let never = |_: &str| -> Result<Vec<SocketAddr>> { panic!("looked up on this machine") };

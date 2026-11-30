@@ -2,35 +2,30 @@
 
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
-use std::sync::LazyLock;
 
-use freya::elements::image::ImageHandle;
-use freya::engine::prelude::AlphaType;
 use freya::prelude::*;
 
 use super::gallery;
 use super::{Face, Facts, Flow, act_of, fit_name, run_hint, saved_when, status_line, stepped, trail_of, trail_view, version_blocked};
 use crate::core::i18n::{date, tr, trf};
 use crate::core::modrinth::{self, Hit, Kind, Version};
-use crate::ui::catalog;
-use crate::ui::forms::{self, Problem, downloads_short};
+use crate::app::catalog;
+use crate::app::forms::{self, Problem, downloads_short};
 use crate::view::commands::Shortcut;
 use crate::view::drive::use_spot;
-use crate::view::icons::{Icon, icon};
+use crate::view::icons::Icon;
 use crate::view::kit::badge::{Tone, badge};
 use crate::view::kit::button::Button;
 use crate::view::kit::segmented::{Segment, Segmented};
 use crate::view::kit::text::{caption, hairline, line, para};
-use crate::view::kit::tooltip::WithTip;
 use crate::view::kit::progress::{Tally, Tracked};
 use crate::view::kit::{Live, off_ui, open_external, ring, use_arrows, use_theme};
 use crate::view::readme::{self, Body, loading, problem_of, quiet};
 use crate::view::sheets::instance::{Load, problem_view};
-use crate::view::theme::{Theme, faces, font, frame, iconsize, space};
+use crate::view::theme::{Theme, faces, font, frame, space};
 
 const MAX_VERSIONS: usize = 60;
 const GAME_VERSIONS_SHOWN: usize = 4;
-const SKELETON_LINES: usize = 4;
 const VERSION_STEP: f32 = frame::VERSION_ROW + frame::HAIRLINE;
 const ACTION_LABEL_CHARS: usize = 28;
 
@@ -509,7 +504,7 @@ impl Component for VersionList {
         let focus = use_focus(a11y);
         let mut keyed = use_state(|| false);
         let keyboard = focus() == Focus::Keyboard || focus() != Focus::Not && *keyed.read();
-        let mut cursor = use_state(|| None::<String>);
+        let cursor = use_state(|| None::<String>);
         let interactive = self.kind != Kind::Modpack;
         let label = tr("Versionen");
         let spot = use_spot("browser.project.versions", "list", &label, interactive);

@@ -12,8 +12,8 @@ use super::shots_parts::{Same, centered};
 use super::{Facts, use_extras};
 use crate::core::i18n::{tr, trf};
 use crate::core::logs::{self, Kind, LogFile};
-use crate::ui::forms;
-use crate::ui::theme::{files, tint};
+use crate::app::forms;
+use crate::view::theme::{files, tint};
 use crate::view::commands::{Extra, Shortcut};
 use crate::view::icons::{Icon, icon};
 use crate::view::kit::button::Button;
@@ -152,7 +152,9 @@ fn jump(ctx: Ctx, by: isize) {
     }
 }
 
-fn read_log(path: &Path) -> anyhow::Result<(Vec<Line>, bool, usize, u64, Option<SystemTime>)> {
+type Read = (Vec<Line>, bool, usize, u64, Option<SystemTime>);
+
+fn read_log(path: &Path) -> anyhow::Result<Read> {
     let gz = path.extension().is_some_and(|x| x.eq_ignore_ascii_case("gz"));
     let born = logs::born(path);
     let (text, offset) = if gz { (logs::read(path)?, 0) } else { logs::read_from(path, 0).map(|(_, text, next)| (text, next))? };
@@ -299,14 +301,14 @@ impl Component for Logs {
         let found = use_state(Found::none);
         let mut searching = use_state(|| 0u64);
         let mut find_open = use_state(|| false);
-        let mut find_epoch = use_state(|| 0u32);
+        let find_epoch = use_state(|| 0u32);
         let query = use_state(String::new);
         let mut copied = use_state(|| false);
         let mut narrow = use_state(|| false);
         let mut link_copied = use_state(|| false);
         let mut upload = use_state(|| None::<Upload>);
-        let mut upload_ask = use_state(|| 0u32);
-        let mut reload = use_state(|| 0u32);
+        let upload_ask = use_state(|| 0u32);
+        let reload = use_state(|| 0u32);
         let controller = use_scroll_controller(ScrollConfig::default);
         let mut wrap = use_state(|| true);
         let cols = use_state(|| 0usize);

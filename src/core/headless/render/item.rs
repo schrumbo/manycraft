@@ -92,8 +92,6 @@ pub struct Model {
     quads: Vec<Quad>,
     sheets: Vec<Arc<Sheet>>,
     display: Option<Value>,
-    /// Shaped like a block rather than a flat sprite.
-    pub block: bool,
 }
 
 fn strip(name: &str) -> &str {
@@ -192,7 +190,7 @@ impl Model {
             assets.sheet(&super::actor::default_skin(&Skin { uuid, ..Skin::default() }).0)
         })?;
         let display = model::Source::model(assets, "item/template_skull").and_then(|m| m.get("display")).cloned();
-        let mut out = Model { quads: Vec::new(), sheets: vec![sheet], display, block: true };
+        let mut out = Model { quads: Vec::new(), sheets: vec![sheet], display };
         for (grow, u0) in [(0.0, 0.0), (0.25, 32.0)] {
             for face in skull::faces(grow, u0) {
                 let pos = face.pos.map(|p| [p[0] + 0.5, p[1] + 0.25, p[2] + 0.5]);
@@ -227,7 +225,7 @@ impl Model {
             next = m.get("parent").and_then(Value::as_str).map(|s| strip(s).to_string());
         }
         let display = chain.iter().find_map(|m| m.get("display")).cloned();
-        let mut out = Model { quads: Vec::new(), sheets: Vec::new(), display, block: !generated };
+        let mut out = Model { quads: Vec::new(), sheets: Vec::new(), display };
         let tint_of = |i: usize| tints.get(i).copied().unwrap_or([1.0; 3]);
         if generated {
             for layer in 0..8 {

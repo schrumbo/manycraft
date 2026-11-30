@@ -9,8 +9,8 @@ use freya::prelude::*;
 
 use crate::core::bin::{self, Item, What};
 use crate::core::i18n::{tr, trf};
-use crate::ui::forms::explain_as;
-use crate::ui::instance_files::{bytes, when};
+use crate::app::forms::explain_as;
+use crate::app::forms::{bytes, when};
 use crate::view::icons::{Icon, icon};
 use crate::view::kit::button::{Button, Look};
 use crate::view::kit::group::{group, status};
@@ -107,19 +107,19 @@ fn put_back(store: Store, item: Item) -> Result<(), String> {
     let work: Box<dyn FnOnce() -> anyhow::Result<()> + Send + 'static> = match item.what.clone() {
         What::Instance => {
             let entry = item.entry.clone();
-            Box::new(move || crate::ui::remote::restore_instance(&entry).map(|_| ()))
+            Box::new(move || crate::app::remote::restore_instance(&entry).map(|_| ()))
         }
         What::Batch => {
             let (entry, instance) = (item.entry.clone(), item.instance.clone());
-            Box::new(move || crate::ui::remote::restore_trashed_batch(&entry, &instance))
+            Box::new(move || crate::app::remote::restore_trashed_batch(&entry, &instance))
         }
         What::Reset(Some(meta)) => {
             let current = current.ok_or_else(|| tr("Diese Instanz gibt es nicht mehr."))?;
-            if !crate::ui::remote::same_files(&current, &meta.after) {
+            if !crate::app::remote::same_files(&current, &meta.after) {
                 return Err(trf("„%@“ lässt sich nicht zurücklegen: Mods oder Version wurden inzwischen geändert.", &[&title]));
             }
             let (id, entry) = (item.instance.clone(), item.entry.clone());
-            Box::new(move || crate::ui::remote::restore_reset(&id, &meta.before, &meta.after, &entry).map(|_| ()))
+            Box::new(move || crate::app::remote::restore_reset(&id, &meta.before, &meta.after, &entry).map(|_| ()))
         }
         What::Mods(Some(trashed)) => {
             let id = item.instance.clone();

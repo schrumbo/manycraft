@@ -862,7 +862,7 @@ mod tests {
         assert_eq!(report, Moved { moved: 0, waiting: 1, problems: Vec::new() });
         let game = instance::hold_in(dir.path(), &made.id).unwrap();
         assert_eq!(migrate_in(dir.path(), &idle).waiting, 1);
-        assert_eq!(named(dir.path()), [made.id.clone()]);
+        assert_eq!(named(dir.path()), std::slice::from_ref(&made.id));
         drop(game);
         assert_eq!(migrate_in(dir.path(), &idle).moved, 1);
         assert_eq!(named(dir.path()), ["Technik"]);

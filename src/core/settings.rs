@@ -317,6 +317,28 @@ pub fn persist() -> Result<()> {
     save_to(&paths::data_dir(), active())
 }
 
+/// The keys of a chord like `ctrl+alt+right` as they are printed on this system's keyboard.
+pub fn chord_keys(chord: &str) -> Vec<String> {
+    let mac = cfg!(target_os = "macos");
+    chord
+        .split('+')
+        .map(|key| match key {
+            "ctrl" if mac => "⌃".to_owned(),
+            "ctrl" => super::i18n::tr("Strg"),
+            "alt" if mac => "⌥".to_owned(),
+            "alt" => "Alt".to_owned(),
+            "shift" if mac => "⇧".to_owned(),
+            "shift" => super::i18n::tr("Umschalt"),
+            "cmd" | "meta" | "super" => if mac { "⌘".to_owned() } else { "Win".to_owned() },
+            "left" => "←".to_owned(),
+            "right" => "→".to_owned(),
+            "up" => "↑".to_owned(),
+            "down" => "↓".to_owned(),
+            other => other.to_uppercase(),
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -411,8 +433,7 @@ mod tests {
         assert!(!Settings::default().all_versions);
         std::fs::write(dir.path().join(FILE), r#"{"merged_chat":false}"#).unwrap();
         assert!(!load_from(dir.path()).unwrap().all_versions);
-        let mut s = Settings::default();
-        s.all_versions = true;
+        let s = Settings { all_versions: true, ..Settings::default() };
         save_to(dir.path(), &s).unwrap();
         assert!(load_from(dir.path()).unwrap().all_versions);
     }
@@ -430,8 +451,7 @@ mod tests {
     #[test]
     fn a_damaged_file_comes_back_from_the_previous_save() {
         let dir = tempfile::tempdir().unwrap();
-        let mut first = Settings::default();
-        first.merged_chat = false;
+        let first = Settings { merged_chat: false, ..Settings::default() };
         save_to(dir.path(), &first).unwrap();
         save_to(dir.path(), &Settings::default()).unwrap();
         std::fs::write(dir.path().join(FILE), b"{ hand edited").unwrap();
@@ -453,9 +473,7 @@ mod tests {
         std::fs::write(dir.path().join(FILE), r#"{"merged_chat":false}"#).unwrap();
         let s = load_from(dir.path()).unwrap();
         assert_eq!((s.game.clone(), s.language.clone()), (Game::default(), None));
-        let mut s = Settings::default();
-        s.game = Game { memory_mb: 6144, memory_min_mb: Some(1024), java: Some(PathBuf::from("java")), window: Some(WindowSize { width: 1280, height: 720 }), fullscreen: true, gpu: Some(Gpu::HighPerformance) };
-        s.language = Some("en".into());
+        let s = Settings { game: Game { memory_mb: 6144, memory_min_mb: Some(1024), java: Some(PathBuf::from("java")), window: Some(WindowSize { width: 1280, height: 720 }), fullscreen: true, gpu: Some(Gpu::HighPerformance) }, language: Some("en".into()), ..Settings::default() };
         save_to(dir.path(), &s).unwrap();
         assert_eq!(load_from(dir.path()).unwrap(), s);
         std::fs::write(dir.path().join(FILE), r#"{"game":{"memory_mb":0,"window":{"width":0,"height":5}},"language":"fr"}"#).unwrap();
@@ -483,5 +501,20 @@ mod tests {
         assert_eq!(s.reconnect.patient_secs, vec![1, MAX_SECS]);
         assert_eq!(s.reconnect.jitter_percent, 100);
         assert_eq!(s.crash_restart.max_attempts, MAX_ATTEMPTS);
+    }
+
+    #[test]
+    fn chords_print_as_keys() {
+        let keys = chord_keys("ctrl+alt+right");
+        assert_eq!(keys.len(), 3);
+        assert_eq!(keys[2], "→");
+        assert_eq!(chord_keys("ctrl+alt+g").last().map(String::as_str), Some("G"));
+    }
+
+    #[test]
+    fn every_hotkey_has_a_label_and_a_chord() {
+        for (label, chord) in HOTKEYS {
+            assert!(!label.is_empty() && chord.contains('+'));
+        }
     }
 }

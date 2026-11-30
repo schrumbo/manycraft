@@ -5,7 +5,7 @@ use std::io::ErrorKind;
 
 use crate::core::account::Account;
 use crate::core::batch::Background;
-use crate::core::i18n::{tr, trf};
+use crate::core::i18n::{self, tr, trf};
 
 /// Smallest memory a batch can get, in MB.
 pub const MEMORY_MIN: u32 = 1024;
@@ -203,29 +203,6 @@ pub fn next_batch_name(taken: &[&str]) -> String {
     (1..).map(|n| trf("Batch %lld", &[&n])).find(|name| !taken.iter().any(|t| t.eq_ignore_ascii_case(name))).unwrap_or_default()
 }
 
-/// The name a new batch takes from its server: the host's own label (`play.example.net` gives `example`), an IP as
-/// typed, made unique among `taken`; the first free `Batch N` without a usable server.
-pub fn batch_name_for(server: &str, taken: &[&str]) -> String {
-    let server = server.trim();
-    if server.is_empty() || server_problem(server).is_some() {
-        return next_batch_name(taken);
-    }
-    let host = match server.strip_prefix('[') {
-        Some(v6) => v6.split_once(']').map_or(v6, |(host, _)| host),
-        None => server.rsplit_once(':').map_or(server, |(host, _)| host),
-    };
-    let ip = host.parse::<std::net::IpAddr>().is_ok();
-    let mut labels: Vec<&str> = host.split('.').filter(|l| !l.is_empty()).collect();
-    if !ip && labels.len() > 1 {
-        labels.pop();
-        if labels.len() > 1 && labels.last().is_some_and(|l| SECOND_LEVEL.contains(&l.to_ascii_lowercase().as_str())) {
-            labels.pop();
-        }
-    }
-    let base: String = if ip { host } else { labels.last().copied().unwrap_or(host) }.chars().take(NAME_MAX - 5).collect();
-    unique_name(&base, taken)
-}
-
 /// The host of `server` without its port, for naming a batch after it; None for an IP address, an empty or broken
 /// address.
 pub fn server_host(server: &str) -> Option<String> {
@@ -239,8 +216,6 @@ pub fn server_host(server: &str) -> Option<String> {
     }
     Some(host.chars().take(NAME_MAX - 5).collect())
 }
-
-const SECOND_LEVEL: [&str; 7] = ["co", "com", "net", "org", "ac", "edu", "gov"];
 
 /// What keeps a name of a pasted list from becoming an offline account.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -350,10 +325,12 @@ pub enum Cost {
 
 /// The cost of a hidden game at `fps` frames per second; up to `SKIP_DRAW_MAX_FPS` it does not draw at all.
 pub fn custom_cost(fps: u8) -> Cost {
-    match fps {
-        0..=SKIP_DRAW_MAX_FPS => Cost::Little,
-        ..=30 => Cost::Noticeable,
-        _ => Cost::Much,
+    if fps <= SKIP_DRAW_MAX_FPS {
+        Cost::Little
+    } else if fps <= 30 {
+        Cost::Noticeable
+    } else {
+        Cost::Much
     }
 }
 
@@ -388,7 +365,7 @@ pub fn downloads_short(n: u64) -> String {
         ((n + unit / 2) / unit).to_string()
     } else {
         let tenths = (n * 10 + unit / 2) / unit;
-        if tenths % 10 == 0 { (tenths / 10).to_string() } else { format!("{}.{}", tenths / 10, tenths % 10) }
+        if tenths.is_multiple_of(10) { (tenths / 10).to_string() } else { format!("{}.{}", tenths / 10, tenths % 10) }
     };
     trf(key, &[&crate::core::i18n::decimal(number)])
 }
@@ -427,6 +404,47 @@ fn meminfo_mb(text: &str) -> Option<u64> {
     Some(kb / 1024)
 }
 
+/// Whether `e` failed on this machine's files rather than on the network, a missing permission or a full disk.
+pub fn local_io(e: &anyhow::Error) -> bool {
+    let io = e.chain().find_map(|c| c.downcast_ref::<std::io::Error>());
+    let network = e.chain().any(|c| c.downcast_ref::<ureq::Error>().is_some()) || ["cannot download", "cannot look the mods up", "cannot find the Fabric loader"].iter().any(|m| format!("{e:#}").contains(m));
+    io.is_some_and(|i| !matches!(i.kind(), ErrorKind::PermissionDenied | ErrorKind::StorageFull)) && !network
+}
+
+fn local(secs: i64) -> Option<chrono::DateTime<chrono::Local>> {
+    chrono::DateTime::from_timestamp(secs, 0).map(|d| d.with_timezone(&chrono::Local))
+}
+
+/// "Heute, 14:03", "Gestern, 14:03" or "15.11.2026, 14:03" for unix seconds `secs`.
+pub fn when(secs: i64) -> String {
+    let Some(at) = local(secs) else { return String::new() };
+    let today = chrono::Local::now().date_naive();
+    let clock = i18n::clock(at.time());
+    if at.date_naive() == today {
+        trf("Heute, %@", &[&clock])
+    } else if today.pred_opt() == Some(at.date_naive()) {
+        trf("Gestern, %@", &[&clock])
+    } else {
+        format!("{}, {clock}", i18n::date(at.date_naive(), true))
+    }
+}
+
+/// "15.11.2026, 14:03" for unix seconds `secs`.
+pub fn stamp(secs: i64) -> String {
+    local(secs).map(|at| format!("{}, {}", i18n::date(at.date_naive(), true), i18n::clock(at.time()))).unwrap_or_default()
+}
+
+/// A file size the way a file manager writes it: "640 KB", "5,2 MB", "150 MB", "3,0 GB".
+pub fn bytes(n: u64) -> String {
+    let (value, unit) = match n {
+        n if n < 1 << 20 => return format!("{} KB", n.div_ceil(1 << 10)),
+        n if n < 1 << 30 => (n as f64 / f64::from(1u32 << 20), "MB"),
+        n => (n as f64 / f64::from(1u32 << 30), "GB"),
+    };
+    let text = if value >= 100. { format!("{value:.0}") } else { format!("{value:.1}") };
+    format!("{} {unit}", i18n::decimal(text))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -451,15 +469,6 @@ mod tests {
         assert_eq!(server_host("[::1]:25565"), None);
         assert_eq!(server_host("10.0.0.7"), None);
         assert_eq!(server_host(""), None);
-        assert_eq!(batch_name_for("play.example.net", &[]), "example");
-        assert_eq!(batch_name_for("mc.example.net:25570", &[]), "example");
-        assert_eq!(batch_name_for("play.example.co.uk", &[]), "example");
-        assert_eq!(batch_name_for("localhost", &[]), "localhost");
-        assert_eq!(batch_name_for("127.0.0.1:25565", &[]), "127.0.0.1");
-        assert_eq!(batch_name_for("[::1]:25565", &[]), "::1");
-        assert_eq!(batch_name_for("play.example.net", &["Example"]), "example (2)");
-        assert_eq!(batch_name_for("", &["Batch 1"]), next_batch_name(&["Batch 1"]));
-        assert_eq!(batch_name_for("bad host!", &[]), next_batch_name(&[]));
     }
 
     #[test]
@@ -660,5 +669,22 @@ No-Dash
         assert_eq!(meminfo_mb("MemFree: 1 kB\nMemTotal:       16303128 kB\n"), Some(15921));
         assert_eq!(meminfo_mb("nothing"), None);
         assert!(total_ram_mb() > 0);
+    }
+
+    #[test]
+    fn sizes_read_like_a_file_manager() {
+        assert_eq!(bytes(0), "0 KB");
+        assert_eq!(bytes(1), "1 KB");
+        assert_eq!(bytes(5 << 20).replace(',', "."), "5.0 MB");
+        assert_eq!(bytes(150 << 20), "150 MB");
+        assert_eq!(bytes(3 << 30).replace(',', "."), "3.0 GB");
+    }
+
+    #[test]
+    fn german_stamps_keep_day_month_year_and_the_24_hour_clock() {
+        crate::core::i18n::init("de");
+        let at = chrono::NaiveDate::from_ymd_opt(2026, 11, 15).unwrap().and_hms_opt(14, 3, 0).unwrap().and_local_timezone(chrono::Local).unwrap().timestamp();
+        assert_eq!(stamp(at), "15.11.2026, 14:03");
+        assert_eq!(when(at), "15.11.2026, 14:03");
     }
 }

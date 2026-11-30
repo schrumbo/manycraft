@@ -10,7 +10,7 @@ use std::time::Instant;
 
 use freya::prelude::*;
 
-use self::picker::{List, Step, face, mark, step};
+use self::picker::{List, Step, mark, step};
 pub use self::target::Target;
 use self::target::{Choice, at_query, at_word, choices, exists, filter, keys_of, name, on_page, placeholder, reached, resolve, resolve_at};
 use super::commands::{Command, Extra, Shortcut};
@@ -42,7 +42,6 @@ const MISSED_SHOWN: usize = 4;
 const SHOWN_CHARS: usize = 600;
 const PAGE: usize = 200;
 const TIME_W: f32 = 40.;
-const CHIP_MAX: f32 = 220.;
 const POPUP_W: f32 = 320.;
 const SEARCH_FROM: usize = 7;
 const POPUP_ROWS: f32 = 10.;
@@ -562,7 +561,7 @@ fn running_by_batch(m: &Model) -> HashMap<String, usize> {
 
 /// Which of the person's accounts got `l`, for a line only a few of those on its server got: their names
 /// and the game to answer from.
-fn heard_by(m: &Model, l: &ChatLine, running: &HashMap<String, usize>) -> Option<Heard> {
+fn heard_by(_m: &Model, l: &ChatLine, running: &HashMap<String, usize>) -> Option<Heard> {
     let got = 1 + l.also.iter().filter(|(_, _, b)| *b == l.batch).count();
     let on = running.get(&l.batch).copied().unwrap_or(0);
     if got >= on || 1 + l.also.len() > HEARD_MAX {
@@ -1450,15 +1449,6 @@ fn day_title(at: i64, now: i64) -> String {
     }
 }
 
-fn clip(text: &str) -> String {
-    if text.chars().count() <= SHOWN_CHARS {
-        return text.to_owned();
-    }
-    let mut cut: String = text.chars().take(SHOWN_CHARS).collect();
-    cut.push('…');
-    cut
-}
-
 fn in_scope(line: &ChatLine, batch: Option<&str>) -> bool {
     batch.is_none_or(|b| line.batch == b || line.also.iter().any(|(_, _, other)| other == b))
 }
@@ -1490,7 +1480,7 @@ fn recall_step(history: &[String], at: Option<usize>, delta: isize, current: &st
 mod tests {
     use std::collections::{HashMap, HashSet};
 
-    use super::{ChatLine, MAX_CHAT_CHARS, Model, SHOWN_CHARS, clip, clip_link, clock, day_title, heard_by, in_scope, line_problem, links, mentions, newest, now, recall_step, same_day, scope_of, unread};
+    use super::{ChatLine, MAX_CHAT_CHARS, Model, clip_link, clock, day_title, heard_by, in_scope, line_problem, links, mentions, newest, now, recall_step, same_day, scope_of, unread};
     use crate::view::ui::Filter;
 
     fn line(batch: &str) -> ChatLine {
@@ -1588,11 +1578,8 @@ mod tests {
     }
 
     #[test]
-    fn long_lines_are_refused_and_long_text_is_cut_for_display() {
+    fn long_lines_are_refused() {
         assert!(line_problem(&"a".repeat(MAX_CHAT_CHARS)).is_none());
         assert!(line_problem(&"ä".repeat(MAX_CHAT_CHARS + 1)).is_some());
-        let shown = clip(&"b".repeat(SHOWN_CHARS + 50));
-        assert_eq!(shown.chars().count(), SHOWN_CHARS + 1);
-        assert_eq!(clip("kurz"), "kurz");
     }
 }

@@ -557,32 +557,6 @@ fn read_text(path: &Path) -> Result<Option<String>> {
     Ok(read_file(path)?.map(|b| String::from_utf8_lossy(&b).into_owned()))
 }
 
-/// Every regular file under `dir` by its path relative to it with `/` between parts; links are not followed.
-fn files_in(dir: &Path) -> Result<Vec<(String, PathBuf)>> {
-    let mut out = Vec::new();
-    let mut todo = vec![(dir.to_path_buf(), String::new())];
-    while let Some((at, prefix)) = todo.pop() {
-        let entries = match fs::read_dir(&at) {
-            Ok(entries) => entries,
-            Err(e) if e.kind() == io::ErrorKind::NotFound && at == dir => return Ok(out),
-            Err(e) => return Err(e).with_context(|| format!("cannot read {}", at.display())),
-        };
-        for entry in entries {
-            let entry = entry.with_context(|| format!("cannot read {}", at.display()))?;
-            let name = entry.file_name().to_string_lossy().into_owned();
-            let rel = if prefix.is_empty() { name } else { format!("{prefix}/{name}") };
-            let kind = entry.file_type().with_context(|| format!("cannot read {}", entry.path().display()))?;
-            if kind.is_dir() && !is_link(&entry.path()) {
-                todo.push((entry.path(), rel));
-            } else if kind.is_file() {
-                out.push((rel, entry.path()));
-            }
-        }
-    }
-    out.sort();
-    Ok(out)
-}
-
 /// The data version of the game in `classpath`, read from `version.json` in the client jar named `names`; kept per jar.
 pub fn data_version(classpath: &[PathBuf], names: &[&str]) -> Option<u32> {
     static KNOWN: std::sync::Mutex<BTreeMap<PathBuf, Option<u32>>> = std::sync::Mutex::new(BTreeMap::new());

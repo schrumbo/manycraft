@@ -184,7 +184,7 @@ fn open(n: u32) -> Option<Stream> {
     use std::os::unix::net::UnixStream;
     use std::path::PathBuf;
 
-    let mut dirs: Vec<PathBuf> = ["XDG_RUNTIME_DIR", "TMPDIR", "TMP", "TEMP"].iter().filter_map(|k| std::env::var_os(k)).map(PathBuf::from).collect();
+    let mut dirs: Vec<PathBuf> = ["XDG_RUNTIME_DIR", "TMPDIR", "TMP", "TEMP"].iter().filter_map(std::env::var_os).map(PathBuf::from).collect();
     dirs.push(PathBuf::from("/tmp"));
     for dir in dirs {
         for sub in ["", "snap.discord", "app/com.discordapp.Discord", "app/com.discordapp.DiscordCanary"] {

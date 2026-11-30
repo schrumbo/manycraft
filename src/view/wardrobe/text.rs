@@ -2,7 +2,7 @@ use crate::core::auth::AuthError;
 use crate::core::i18n::{tr, trf};
 use crate::core::skin_change::SkinError;
 use crate::core::wardrobe::{AddError, Step};
-use crate::ui::forms::{self, Problem};
+use crate::app::forms::{self, Problem};
 
 fn skin_text(e: &SkinError) -> String {
     match e {

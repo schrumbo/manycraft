@@ -1,12 +1,7 @@
-//! Player heads for the account lists: vanilla's Steve or Alex for offline accounts, the real skin for Microsoft ones.
-//! Heads live as small PNGs in the cache folder; the session server is asked off the UI thread and at most once a day.
+//! Heads of Microsoft accounts' skins as small PNGs in the cache folder, and the skin a profile wears on the session server.
 
-use std::collections::HashMap;
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{LazyLock, Mutex};
-use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::{Context, Result, bail};
 use image::{ImageFormat, Rgba, RgbaImage};
@@ -15,75 +10,12 @@ use uuid::Uuid;
 
 use super::account::{Account, AccountKind};
 use super::skin_change::Model;
-use super::{drive, net, paths};
+use super::{net, paths};
 
 const SESSION_PROFILE: &str = "https://sessionserver.mojang.com/session/minecraft/profile/";
 const TEXTURE_HOST: &str = "textures.minecraft.net";
-const FRESH_FOR: Duration = Duration::from_secs(24 * 3600);
-const RETRY_AFTER: Duration = Duration::from_secs(10 * 60);
 const MAX_SKIN: u64 = 256 << 10;
 const SCALE: u32 = 8;
-
-static HEADS: LazyLock<Heads> = LazyLock::new(Heads::default);
-static PREPARING: Mutex<()> = Mutex::new(());
-static GENERATION: AtomicU64 = AtomicU64::new(0);
-
-/// Counts how often a head appeared or changed, so a view can tell cheaply whether its cached rows are stale.
-pub fn generation() -> u64 {
-    GENERATION.load(Ordering::Relaxed)
-}
-
-#[derive(Default)]
-struct Heads {
-    ready: Mutex<HashMap<Uuid, PathBuf>>,
-    next_try: Mutex<HashMap<Uuid, Instant>>,
-    blocked: Mutex<HashMap<Option<String>, Instant>>,
-}
-
-fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
-}
-
-/// The PNG of `account`'s head, once [`prepare`] has made one; never touches the disk or the network.
-pub fn head(account: &Account) -> Option<PathBuf> {
-    lock(&HEADS.ready).get(&account.id).cloned()
-}
-
-/// Makes heads for `accounts` that have none yet. Blocking: run it off the UI thread.
-/// Returns whether any head appeared or changed, so the caller knows to redraw.
-pub fn prepare(accounts: &[Account]) -> bool {
-    let Ok(_one_at_a_time) = PREPARING.try_lock() else { return false };
-    prepare_in(&paths::data_dir().join("cache").join("skins"), accounts, &HEADS, &fetch_skin)
-}
-
-fn prepare_in(dir: &Path, accounts: &[Account], heads: &Heads, fetch: &dyn Fn(&Account) -> Result<Option<(String, Vec<u8>)>>) -> bool {
-    let mut changed = false;
-    let fetch = |account: &Account| {
-        let route = account.proxy.clone();
-        if lock(&heads.blocked).get(&route).is_some_and(|until| Instant::now() < *until) {
-            bail!("skipped after an earlier failure on the same route");
-        }
-        let got = fetch(account);
-        if got.is_err() {
-            lock(&heads.blocked).insert(route, Instant::now() + RETRY_AFTER);
-        }
-        got
-    };
-    for account in accounts {
-        let path = match account.kind {
-            AccountKind::Offline => default_head(dir, account.id),
-            AccountKind::Microsoft => real_head(dir, account, heads, &fetch),
-        };
-        let Some(path) = path else { continue };
-        if lock(&heads.ready).insert(account.id, path.clone()).as_ref() != Some(&path) {
-            changed = true;
-        }
-    }
-    if changed {
-        GENERATION.fetch_add(1, Ordering::Relaxed);
-    }
-    changed
-}
 
 /// The cached head PNG of `account`'s own skin, read from disk only; `None` for offline accounts and before the first fetch.
 pub fn own_head(account: &Account) -> Option<PathBuf> {
@@ -99,38 +31,16 @@ fn own_head_in(dir: &Path, account: &Account) -> Option<PathBuf> {
     valid_hash(hash).then(|| dir.join(format!("head-{hash}.png"))).filter(|p| p.is_file())
 }
 
-fn real_head(dir: &Path, account: &Account, heads: &Heads, fetch: &dyn Fn(&Account) -> Result<Option<(String, Vec<u8>)>>) -> Option<PathBuf> {
-    let index = dir.join(format!("{}.skin", account.id.simple()));
-    let known = std::fs::read_to_string(&index).ok().map(|h| h.trim().to_owned()).filter(|h| valid_hash(h)).map(|h| dir.join(format!("head-{h}.png"))).filter(|p| p.is_file());
-    let fresh = std::fs::metadata(&index).and_then(|m| m.modified()).ok().and_then(|t| SystemTime::now().duration_since(t).ok()).is_some_and(|age| age < FRESH_FOR);
-    if known.is_some() && fresh {
-        return known;
-    }
-    let fallback = || known.clone().or_else(|| default_head(dir, account.id));
-    if lock(&heads.next_try).get(&account.id).is_some_and(|at| Instant::now() < *at) {
-        return fallback();
-    }
-    let (shown, wait) = match fetch(account).and_then(|got| got.map(|(hash, skin)| store_head(dir, &index, &hash, &skin)).transpose()) {
-        Ok(Some(path)) => (Some(path), FRESH_FOR),
-        Ok(None) => (fallback(), FRESH_FOR),
-        Err(_) => (fallback(), RETRY_AFTER),
-    };
-    lock(&heads.next_try).insert(account.id, Instant::now() + wait);
-    shown
-}
-
 /// Shows `skin`, the PNG with texture id `hash` that `account` now wears, as its head right away.
 pub fn adopt(account: &Account, hash: &str, skin: &[u8]) -> Result<()> {
-    adopt_in(&paths::data_dir().join("cache").join("skins"), account, hash, skin, &HEADS)
+    adopt_in(&paths::data_dir().join("cache").join("skins"), account, hash, skin)
 }
 
-fn adopt_in(dir: &Path, account: &Account, hash: &str, skin: &[u8], heads: &Heads) -> Result<()> {
+fn adopt_in(dir: &Path, account: &Account, hash: &str, skin: &[u8]) -> Result<()> {
     if !valid_hash(hash) {
         bail!("invalid texture id");
     }
-    let path = store_head(dir, &dir.join(format!("{}.skin", account.id.simple())), hash, skin)?;
-    lock(&heads.ready).insert(account.id, path);
-    GENERATION.fetch_add(1, Ordering::Relaxed);
+    store_head(dir, &dir.join(format!("{}.skin", account.id.simple())), hash, skin)?;
     Ok(())
 }
 
@@ -145,32 +55,6 @@ fn store_head(dir: &Path, index: &Path, hash: &str, skin: &[u8]) -> Result<PathB
     std::fs::create_dir_all(dir).with_context(|| format!("cannot create {}", dir.display()))?;
     net::write_atomic(index, hash.as_bytes())?;
     Ok(path)
-}
-
-fn default_head(dir: &Path, id: Uuid) -> Option<PathBuf> {
-    let alex = default_is_alex(id);
-    let path = dir.join(if alex { "default-alex.png" } else { "default-steve.png" });
-    if !path.is_file() {
-        std::fs::create_dir_all(dir).ok()?;
-        let bytes = png(&scaled(&default_face(alex))).ok()?;
-        net::write_atomic(&path, &bytes).ok()?;
-    }
-    Some(path)
-}
-
-/// Whether vanilla gives the profile `id` the slim default skin (Alex) rather than Steve: the low bit of Java's `UUID.hashCode`.
-pub fn default_is_alex(id: Uuid) -> bool {
-    let (hi, lo) = id.as_u64_pair();
-    let both = hi ^ lo;
-    (((both >> 32) as u32) ^ both as u32) & 1 == 1
-}
-
-fn fetch_skin(account: &Account) -> Result<Option<(String, Vec<u8>)>> {
-    if drive::fenced("skin fetch", &account.name) {
-        return Ok(None);
-    }
-    let agent = net::agent(account.proxy.as_deref())?;
-    Ok(profile_skin(&agent, account.id).with_context(|| format!("cannot load the skin of {}", account.name))?.map(|s| (s.hash, s.png)))
 }
 
 #[derive(Deserialize)]
@@ -296,31 +180,8 @@ fn png(image: &RgbaImage) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
-const STEVE: [&str; 8] = ["hhhhhhhh", "hhhhhhhh", "hssssssh", "ssssssss", "webssbew", "ssssssss", "sshnnhss", "sshhhhss"];
-const ALEX: [&str; 8] = ["oooooooo", "oooooooo", "osssssso", "ssssssss", "wgssssgw", "ssssssss", "sssnnsss", "ssssssss"];
-
-fn default_face(alex: bool) -> RgbaImage {
-    let rows = if alex { &ALEX } else { &STEVE };
-    RgbaImage::from_fn(8, 8, |x, y| {
-        let c = rows[y as usize].as_bytes()[x as usize];
-        Rgba(match (c, alex) {
-            (b'h', _) => [0x3b, 0x26, 0x15, 255],
-            (b'o', _) => [0xc2, 0x6a, 0x1b, 255],
-            (b'w', _) => [0xff, 0xff, 0xff, 255],
-            (b'e' | b'b', _) => [0x4a, 0x3a, 0x8f, 255],
-            (b'g', _) => [0x3f, 0x8a, 0x3a, 255],
-            (b'n', true) => [0xb0, 0x7a, 0x5c, 255],
-            (b'n', false) => [0x8a, 0x5a, 0x3c, 255],
-            (_, true) => [0xe8, 0xb4, 0x92, 255],
-            (_, false) => [0xc6, 0x8d, 0x6b, 255],
-        })
-    })
-}
-
 #[cfg(test)]
 mod tests {
-    use std::cell::Cell;
-
     use super::*;
 
     fn microsoft(n: u128) -> Account {
@@ -336,15 +197,6 @@ mod tests {
             }
         }
         png(&skin).unwrap()
-    }
-
-    #[test]
-    fn vanilla_picks_alex_by_the_low_bit_of_the_java_hash() {
-        assert!(default_is_alex(Uuid::from_u128(1 << 64)));
-        assert!(!default_is_alex(Uuid::from_u128(0)));
-        assert!(!default_is_alex(Uuid::from_u128(3 << 64 | 3)));
-        assert!(default_is_alex(Uuid::from_u128(1 << 96)));
-        assert!(default_is_alex(Uuid::from_u128(2 << 64 | 3)));
     }
 
     #[test]
@@ -387,147 +239,23 @@ mod tests {
         assert!(base64_decode("a$b").is_none());
     }
 
-    #[test]
-    fn offline_accounts_get_a_default_and_microsoft_ones_their_skin_once() {
-        let dir = tempfile::tempdir().unwrap();
-        let heads = Heads::default();
-        let offline = Account::offline("Steve").unwrap();
-        let ms = microsoft(7);
-        let calls = Cell::new(0);
-        let fetch = |_: &Account| {
-            calls.set(calls.get() + 1);
-            Ok(Some(("abc123".to_owned(), skin_png([1, 2, 3, 255], [0, 0, 0, 0]))))
-        };
-        let before = generation();
-        assert!(prepare_in(dir.path(), &[offline.clone(), ms.clone()], &heads, &fetch));
-        assert!(generation() > before);
-        let default = lock(&heads.ready).get(&offline.id).cloned().unwrap();
-        assert!(default.file_name().unwrap().to_string_lossy().starts_with("default-"));
-        let own = lock(&heads.ready).get(&ms.id).cloned().unwrap();
-        assert_eq!(own, dir.path().join("head-abc123.png"));
-        assert_eq!(own_head_in(dir.path(), &ms), Some(own.clone()));
-        assert_eq!(own_head_in(dir.path(), &offline), None);
-        let drawn = image::open(&own).unwrap().to_rgba8();
-        assert_eq!((drawn.width(), drawn.height(), drawn.get_pixel(63, 63).0), (64, 64, [1, 2, 3, 255]));
-        assert!(!prepare_in(dir.path(), &[offline, ms], &heads, &fetch));
-        assert_eq!(calls.get(), 1);
-    }
 
     #[test]
-    fn a_failed_fetch_shows_the_default_and_waits_before_asking_again() {
+    fn an_adopted_skin_becomes_the_head_at_once() {
         let dir = tempfile::tempdir().unwrap();
-        let heads = Heads::default();
-        let ms = microsoft(8);
-        let calls = Cell::new(0);
-        let fetch = |_: &Account| {
-            calls.set(calls.get() + 1);
-            bail!("offline")
-        };
-        assert!(prepare_in(dir.path(), std::slice::from_ref(&ms), &heads, &fetch));
-        let shown = lock(&heads.ready).get(&ms.id).cloned().unwrap();
-        assert!(shown.file_name().unwrap().to_string_lossy().starts_with("default-"));
-        prepare_in(dir.path(), std::slice::from_ref(&ms), &heads, &fetch);
-        assert_eq!(calls.get(), 1);
-        lock(&heads.next_try).insert(ms.id, Instant::now());
-        lock(&heads.blocked).clear();
-        prepare_in(dir.path(), std::slice::from_ref(&ms), &heads, &fetch);
-        assert_eq!(calls.get(), 2);
-    }
-
-    #[test]
-    fn an_account_without_a_skin_keeps_the_default_for_a_day() {
-        let dir = tempfile::tempdir().unwrap();
-        let heads = Heads::default();
-        let ms = microsoft(9);
-        let calls = Cell::new(0);
-        let fetch = |_: &Account| {
-            calls.set(calls.get() + 1);
-            Ok(None)
-        };
-        prepare_in(dir.path(), std::slice::from_ref(&ms), &heads, &fetch);
-        assert!(lock(&heads.ready).contains_key(&ms.id));
-        assert_eq!(calls.get(), 1);
-    }
-
-    #[test]
-    fn the_defaults_differ_and_fill_the_whole_face() {
-        let (steve, alex) = (default_face(false), default_face(true));
-        assert_ne!(steve, alex);
-        assert!(steve.pixels().chain(alex.pixels()).all(|p| p.0[3] == 255));
-    }
-
-    #[test]
-    fn a_stored_head_is_trusted_for_a_day_and_fetched_again_after_that() {
-        let dir = tempfile::tempdir().unwrap();
-        let ms = microsoft(10);
-        let calls = Cell::new(0);
-        let fetch = |_: &Account| {
-            calls.set(calls.get() + 1);
-            Ok(Some(("def456".to_owned(), skin_png([4, 5, 6, 255], [0, 0, 0, 0]))))
-        };
-        prepare_in(dir.path(), std::slice::from_ref(&ms), &Heads::default(), &fetch);
-        assert_eq!(calls.get(), 1);
-        let index = dir.path().join(format!("{}.skin", ms.id.simple()));
-        let age = |hours: u64| std::fs::File::options().write(true).open(&index).unwrap().set_modified(SystemTime::now() - Duration::from_secs(hours * 3600)).unwrap();
-        age(23);
-        prepare_in(dir.path(), std::slice::from_ref(&ms), &Heads::default(), &fetch);
-        assert_eq!(calls.get(), 1);
-        age(25);
-        prepare_in(dir.path(), std::slice::from_ref(&ms), &Heads::default(), &fetch);
-        assert_eq!(calls.get(), 2);
-        std::fs::remove_file(dir.path().join("head-def456.png")).unwrap();
-        prepare_in(dir.path(), std::slice::from_ref(&ms), &Heads::default(), &fetch);
-        assert_eq!(calls.get(), 3);
-    }
-
-    #[test]
-    fn a_failure_stops_the_pass_and_the_wait_is_ten_minutes() {
-        let dir = tempfile::tempdir().unwrap();
-        let heads = Heads::default();
-        let accounts = [microsoft(11), microsoft(12), microsoft(13)];
-        let calls = Cell::new(0);
-        let fetch = |_: &Account| {
-            calls.set(calls.get() + 1);
-            bail!("offline")
-        };
-        prepare_in(dir.path(), &accounts, &heads, &fetch);
-        assert_eq!(calls.get(), 1);
-        assert!(accounts.iter().all(|a| lock(&heads.ready).contains_key(&a.id)));
-        let wait = lock(&heads.next_try).get(&accounts[0].id).unwrap().saturating_duration_since(Instant::now());
-        assert!(wait > Duration::from_secs(9 * 60) && wait <= Duration::from_secs(10 * 60), "{wait:?}");
-    }
-
-    #[test]
-    fn the_head_is_known_once_prepared_and_a_busy_pass_is_skipped() {
-        let dir = tempfile::tempdir().unwrap();
-        let account = microsoft(0xfeed_0000_0000_0000_0000_0000_0000_0001);
-        assert_eq!(head(&account), None);
-        prepare_in(dir.path(), std::slice::from_ref(&account), &HEADS, &|_| Ok(None));
-        assert!(head(&account).is_some_and(|p| p.starts_with(dir.path())));
-        let _busy = lock(&PREPARING);
-        assert!(!prepare(&[account]));
-    }
-
-    #[test]
-    fn an_adopted_skin_replaces_the_head_at_once() {
-        let dir = tempfile::tempdir().unwrap();
-        let heads = Heads::default();
         let ms = microsoft(14);
-        prepare_in(dir.path(), std::slice::from_ref(&ms), &heads, &|_| Ok(Some(("aa11".to_owned(), skin_png([1, 1, 1, 255], [0, 0, 0, 0])))));
-        let before = generation();
-        adopt_in(dir.path(), &ms, "bb22", &skin_png([9, 9, 9, 255], [0, 0, 0, 0]), &heads).unwrap();
-        assert!(generation() > before);
-        let shown = lock(&heads.ready).get(&ms.id).cloned().unwrap();
-        assert_eq!(shown, dir.path().join("head-bb22.png"));
+        adopt_in(dir.path(), &ms, "aa11", &skin_png([1, 1, 1, 255], [0, 0, 0, 0])).unwrap();
+        adopt_in(dir.path(), &ms, "bb22", &skin_png([9, 9, 9, 255], [0, 0, 0, 0])).unwrap();
+        let shown = dir.path().join("head-bb22.png");
         assert_eq!(own_head_in(dir.path(), &ms), Some(shown.clone()));
-        assert_eq!(image::open(&shown).unwrap().to_rgba8().get_pixel(0, 0).0, [9, 9, 9, 255]);
-        assert!(adopt_in(dir.path(), &ms, "../x", &skin_png([9, 9, 9, 255], [0, 0, 0, 0]), &heads).is_err());
+        assert_eq!(own_head_in(dir.path(), &Account::offline("Steve").unwrap()), None);
+        let drawn = image::open(&shown).unwrap().to_rgba8();
+        assert_eq!((drawn.width(), drawn.height(), drawn.get_pixel(0, 0).0), (64, 64, [9, 9, 9, 255]));
+        assert!(adopt_in(dir.path(), &ms, "../x", &skin_png([9, 9, 9, 255], [0, 0, 0, 0])).is_err());
     }
 
     #[test]
-    fn the_limits_are_a_day_ten_minutes_and_a_quarter_megabyte() {
-        assert_eq!(FRESH_FOR, Duration::from_secs(86_400));
-        assert_eq!(RETRY_AFTER, Duration::from_secs(600));
+    fn a_skin_is_at_most_a_quarter_megabyte() {
         assert_eq!(MAX_SKIN, 262_144);
     }
 }

@@ -86,11 +86,10 @@ fn candidates(data: Option<PathBuf>, home: Option<PathBuf>) -> Vec<PathBuf> {
     if let Some(data) = data {
         found.push(data.join("PrismLauncher"));
     }
-    if cfg!(target_os = "linux") {
-        if let Some(home) = home {
+    if cfg!(target_os = "linux")
+        && let Some(home) = home {
             found.push(home.join(FLATPAK));
         }
-    }
     found
 }
 

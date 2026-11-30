@@ -20,7 +20,6 @@ mod text;
 
 pub use self::art::{Art, shared};
 pub use self::icon::{head as head_icon, icon as item_icon};
-use self::canvas::gui_scale;
 
 /// Styled text: its runs in order; a `\n` in a run starts a new line.
 pub type Text = Vec<Run>;
@@ -279,6 +278,7 @@ pub fn draw_with(image: &mut RgbaImage, hud: &Hud, art: &Art) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use self::canvas::gui_scale;
 
     fn run(text: &str, color: Option<u32>) -> Text {
         vec![Run { text: text.to_owned(), color, ..Run::default() }]
@@ -353,7 +353,8 @@ mod tests {
         };
         let off = Parts { chat: false, hotbar: false, hand: false, crosshair: false, stats: false, experience: false, bosses: false, sidebar: false, titles: false, vignette: false };
         assert!(drawn(off) == blank, "nothing is drawn with every part off");
-        let only: [(&str, fn(&mut Parts)); 7] = [
+        type Only = (&'static str, fn(&mut Parts));
+        let only: [Only; 7] = [
             ("chat", |p| p.chat = true),
             ("hotbar", |p| p.hotbar = true),
             ("crosshair", |p| p.crosshair = true),

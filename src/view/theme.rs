@@ -1,5 +1,5 @@
 //! Drawing tokens of the Freya front end, built from a JSON theme's palette: colours, shape, type and elevation.
-//! Sizes come from [`crate::core::scale`], the scale the GPUI front end draws with too.
+//! Sizes come from [`crate::core::scale`].
 
 use freya::prelude::*;
 
@@ -18,6 +18,62 @@ pub mod level {
     pub const EDGE: u8 = 7;
     /// Lifts a bar that floats over the page above page content of any depth, still under every overlay level.
     pub const FLOAT: i16 = 512;
+}
+
+/// Tiles of the instance grid.
+pub mod tile {
+    /// The shape tiles stay near, and the shape of a game's picture.
+    pub const ASPECT: f32 = 16. / 9.;
+    /// Width of the selection, hover and attention outline inside a tile.
+    pub const RING: f32 = 2.;
+    /// How bright the preview stays behind an account that needs work.
+    pub const DIMMED: f32 = 0.7;
+}
+
+/// The worlds, screenshots and logs of an instance.
+pub mod files {
+    /// Height of a world row.
+    pub const WORLD_ROW: f32 = 52.;
+    /// Side of a world icon.
+    pub const WORLD_ICON: f32 = 36.;
+    /// Pixels a world icon is decoded at.
+    pub const WORLD_ICON_PX: u32 = 72;
+    /// Narrowest a screenshot cell gets before the grid drops a column.
+    pub const SHOT_MIN: f32 = 168.;
+    /// Height of the caption under a screenshot.
+    pub const SHOT_CAPTION: f32 = 22.;
+    /// Pixels a screenshot thumbnail is decoded at, on its long side.
+    pub const THUMB_PX: u32 = 256;
+    /// Decoded screenshot thumbnails kept in memory.
+    pub const THUMBS_KEPT: usize = 160;
+    /// Thumbnails decoded at once.
+    pub const DECODERS: usize = 4;
+    /// Width of the log file picker.
+    pub const LOG_PICKER: f32 = 220.;
+    /// Narrowest the log toolbar shows its buttons with their words; narrower, some show only their icon.
+    pub const LOG_BAR_WORDS: f32 = 880.;
+    /// Width of the account picker of the logs.
+    pub const ACCOUNT_PICKER: f32 = 160.;
+    /// Width of the search field of the logs.
+    pub const FIND_FIELD: f32 = 220.;
+    /// Lines shown of a log, the newest; older ones stay in the file.
+    pub const LOG_LINES: usize = 200_000;
+}
+
+/// How strongly a colour shows over what is under it.
+pub mod tint {
+    /// The wash behind an account that needs work.
+    pub const ATTENTION: f32 = 0.12;
+    /// The aqua fill behind a selected row.
+    pub const SELECTED: f32 = 0.22;
+}
+
+/// The QR code that pairs a phone.
+pub mod phone_qr {
+    /// Side of the QR code tile, quiet zone included.
+    pub const SIZE: f32 = 160.;
+    /// Light modules around the code, in modules.
+    pub const QUIET: usize = 4;
 }
 
 /// The Windows close button under the pointer, as Windows 11 paints it in every theme.
@@ -97,8 +153,6 @@ pub mod frame {
     pub const MENU_ROW: f32 = 28.;
     /// Rows a long menu shows before it scrolls.
     pub const MENU_ROWS: usize = 12;
-    /// The widest the content of an instance tab grows. Pages draw in [`crate::view::kit::page`] instead, which has no such cap.
-    pub const CONTENT_MAX: f32 = 760.;
     /// The space around the content of a page, on every side.
     pub const GUTTER: f32 = super::space::XL;
     /// The space between the blocks of a page.
@@ -348,16 +402,6 @@ impl Theme {
     /// The theme `id` of `library`, or the default theme, in the given appearance; `None` only when no theme parses.
     pub fn load(library: &Library, id: Option<&str>, dark: bool) -> Option<Self> {
         library.chosen(id).map(|source| Self::new(source, dark))
-    }
-
-    /// The font chain for body text: the theme's own font first.
-    pub fn body(&self) -> Vec<String> {
-        self.font.iter().cloned().chain(faces::BODY.iter().map(|f| (*f).to_string())).collect()
-    }
-
-    /// The font chain for titles.
-    pub fn display(&self) -> Vec<String> {
-        self.font.iter().cloned().chain(faces::DISPLAY.iter().map(|f| (*f).to_string())).collect()
     }
 
     /// The identity colour of account colour index `index`.

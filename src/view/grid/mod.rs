@@ -222,11 +222,6 @@ pub fn key(store: Store, e: &KeyboardEventData) -> bool {
     true
 }
 
-/// Whether the grid of all still greets with the welcome card, the one call to action of a first run.
-pub fn greeting(m: &Model) -> bool {
-    welcome::due(m)
-}
-
 /// Where the cursor sits in the scrolled content: its top and bottom, the view's height and how far it can scroll.
 type Reveal = Rc<RefCell<Option<(f32, f32, f32, f32)>>>;
 
@@ -415,7 +410,7 @@ impl Component for Mosaic {
                     let (left, width, inset) = if stuck { (0., w, grid.left) } else { (grid.left, band_w, 0.) };
                     heads.push((
                         from,
-                        rect().key(&format!("group.{}", group.id)).position(Position::new_absolute().left(left).top(y)).layer(Layer::Relative(super::theme::frame::FADE_LAYER)).child(groups::Header {
+                        rect().key(format!("group.{}", group.id)).position(Position::new_absolute().left(left).top(y)).layer(Layer::Relative(super::theme::frame::FADE_LAYER)).child(groups::Header {
                             id: group.id.clone(),
                             name: group.name.clone(),
                             line: count_line(&m, &group.keys),

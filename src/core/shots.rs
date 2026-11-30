@@ -98,18 +98,6 @@ pub fn thumbnail(path: &Path, width: u32, height: u32) -> Result<image::RgbaImag
     Ok(open(path)?.thumbnail(width, height).into_rgba8())
 }
 
-/// The file at `path` as PNG bytes, for the clipboard.
-pub fn png(path: &Path) -> Result<Vec<u8>> {
-    let bytes = std::fs::read(path).with_context(|| format!("cannot read {}", path.display()))?;
-    if bytes.starts_with(b"\x89PNG") {
-        return Ok(bytes);
-    }
-    let picture = image::load_from_memory(&bytes).with_context(|| format!("cannot decode {}", path.display()))?;
-    let mut out = Vec::new();
-    picture.write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png)?;
-    Ok(out)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -132,7 +120,6 @@ mod tests {
         assert_eq!(found.iter().map(|s| (s.account, s.path.file_name().unwrap().to_str().unwrap())).collect::<Vec<_>>(), vec![(b, "new.png"), (a, "old.png")]);
         let thumb = thumbnail(&found[0].path, 32, 32).unwrap();
         assert_eq!((thumb.width(), thumb.height()), (32, 18));
-        assert!(png(&found[0].path).unwrap().starts_with(b"\x89PNG"));
     }
 
     #[test]

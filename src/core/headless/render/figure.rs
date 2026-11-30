@@ -12,8 +12,8 @@ use super::raster::{Target, Vertex};
 use super::scene::View;
 
 const MODELS: &[u8] = include_bytes!("models.bin");
-const LIGHT_0: [f32; 3] = [0.16169041, 0.80845207, -0.56591645];
-const LIGHT_1: [f32; 3] = [-0.16169041, 0.80845207, 0.56591645];
+const LIGHT_0: [f32; 3] = [0.16169041, 0.80845207, -0.565_916_5];
+const LIGHT_1: [f32; 3] = [-0.16169041, 0.80845207, 0.565_916_5];
 
 /// One corner of a model polygon: position in pixels (y down) and texture coordinates as a fraction of the sheet.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -151,21 +151,9 @@ impl Affine {
         [0, 1, 2].map(|r| m[r][0] * p[0] + m[r][1] * p[1] + m[r][2] * p[2] + self.t[r])
     }
 
-    pub fn dir(&self, p: [f32; 3]) -> [f32; 3] {
-        let m = &self.m;
-        [0, 1, 2].map(|r| m[r][0] * p[0] + m[r][1] * p[1] + m[r][2] * p[2])
-    }
-
     fn mul_m(&self, b: [[f32; 3]; 3]) -> Self {
         let a = &self.m;
         Self { m: [0, 1, 2].map(|r| [0, 1, 2].map(|c| a[r][0] * b[0][c] + a[r][1] * b[1][c] + a[r][2] * b[2][c])), t: self.t }
-    }
-
-    /// This transform after `other`: points go through `other` first.
-    pub fn then(&self, other: &Affine) -> Self {
-        let mut out = self.mul_m(other.m);
-        out.t = self.apply(other.t);
-        out
     }
 
     pub fn translate(&self, v: [f32; 3]) -> Self {

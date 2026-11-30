@@ -115,7 +115,7 @@ pub fn read_from(path: &Path, offset: u64) -> Result<(Option<u64>, String, u64)>
     let len = file.metadata()?.len();
     let (restart, from) = if len < offset { (true, 0) } else { (false, offset) };
     if len == from {
-        return Ok((Some(from).filter(|_| !restart), String::new(), from));
+        return Ok(((!restart).then_some(from), String::new(), from));
     }
     file.seek(SeekFrom::Start(from))?;
     let mut bytes = Vec::new();
@@ -123,7 +123,7 @@ pub fn read_from(path: &Path, offset: u64) -> Result<(Option<u64>, String, u64)>
     let end = bytes.iter().rposition(|b| *b == b'\n').map_or(0, |at| at + 1);
     bytes.truncate(end);
     let next = from + end as u64;
-    Ok((Some(from).filter(|_| !restart), String::from_utf8_lossy(&bytes).into_owned(), next))
+    Ok(((!restart).then_some(from), String::from_utf8_lossy(&bytes).into_owned(), next))
 }
 
 /// The readable reason of a crash report: Minecraft's description with its exception, or what Java says killed it.
