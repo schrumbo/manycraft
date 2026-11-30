@@ -160,7 +160,7 @@ impl Nbt<'_> {
 
     fn string(&mut self) -> Result<String> {
         let n = u16::from_be_bytes(self.take(2)?.try_into()?);
-        Ok(String::from_utf8_lossy(self.take(n.into())?).into_owned())
+        Ok(decode_mutf8(self.take(n.into())?))
     }
 
     fn skip(&mut self, tag: u8, depth: u32) -> Result<()> {
@@ -610,6 +610,8 @@ pub struct Server {
     pub address: String,
     /// The PNG icon the game saved with the entry.
     pub icon: Option<Vec<u8>>,
+    /// Where the entry stands in the file, hidden ones counted.
+    pub at: usize,
 }
 
 /// The servers of the list at `path`, a servers.dat, in its order; empty when it is missing or unreadable.
@@ -617,32 +619,67 @@ pub fn servers(path: &Path) -> Vec<Server> {
     std::fs::read(path).ok().and_then(|bytes| parse_servers(&bytes).ok()).unwrap_or_default()
 }
 
-fn parse_servers(bytes: &[u8]) -> Result<Vec<Server>> {
+struct Raw {
+    span: std::ops::Range<usize>,
+    name: String,
+    address: String,
+    hidden: bool,
+    icon: Option<Vec<u8>>,
+}
+
+impl Raw {
+    fn server(&self, at: usize) -> Option<Server> {
+        let address = self.address.trim().to_owned();
+        if address.is_empty() || self.hidden {
+            return None;
+        }
+        Some(Server { name: if self.name.trim().is_empty() { address.clone() } else { self.name.clone() }, address, icon: self.icon.clone(), at })
+    }
+}
+
+struct Listed {
+    kind_at: usize,
+    kind: u8,
+    count: usize,
+    entries: Vec<Raw>,
+}
+
+struct Layout {
+    list: Option<Listed>,
+    end: usize,
+}
+
+fn layout(bytes: &[u8]) -> Result<Layout> {
     let mut r = Nbt { b: bytes, at: 0 };
     if r.u8()? != 10 {
         bail!("servers.dat does not start with a compound");
     }
     r.string()?;
-    let mut out = Vec::new();
+    let mut list = None;
     loop {
+        let end = r.at;
         let tag = r.u8()?;
         if tag == 0 {
-            return Ok(out);
+            return Ok(Layout { list, end });
         }
         let name = r.string()?;
-        if tag != 9 || name != "servers" {
+        if tag != 9 || name != "servers" || list.is_some() {
             r.skip(tag, 0)?;
             continue;
         }
-        let item = r.u8()?;
-        let n = r.len()?;
-        if item != 10 {
-            for _ in 0..n {
-                r.skip(item, 1)?;
+        let kind_at = r.at;
+        let kind = r.u8()?;
+        let count = r.len()?;
+        let mut entries = Vec::new();
+        if kind != 10 {
+            for _ in 0..count {
+                r.skip(kind, 1)?;
             }
+            list = Some(Listed { kind_at, kind, count, entries });
             continue;
         }
-        for _ in 0..n {
+        for _ in 0..count {
+            let start = r.at;
             let (mut name, mut address, mut hidden, mut icon) = (String::new(), String::new(), false, None);
             loop {
                 let tag = r.u8()?;
@@ -657,12 +694,166 @@ fn parse_servers(bytes: &[u8]) -> Result<Vec<Server>> {
                     (tag, _) => r.skip(tag, 2)?,
                 }
             }
-            let address = address.trim().to_owned();
-            if !address.is_empty() && !hidden {
-                out.push(Server { name: if name.trim().is_empty() { address.clone() } else { name }, address, icon });
-            }
+            entries.push(Raw { span: start..r.at, name, address, hidden, icon });
+        }
+        list = Some(Listed { kind_at, kind, count, entries });
+    }
+}
+
+fn parse_servers(bytes: &[u8]) -> Result<Vec<Server>> {
+    let list = layout(bytes)?.list.map(|l| l.entries).unwrap_or_default();
+    Ok(list.iter().enumerate().filter_map(|(at, e)| e.server(at)).collect())
+}
+
+fn decode_mutf8(bytes: &[u8]) -> String {
+    if let Ok(text) = std::str::from_utf8(bytes) {
+        return text.to_owned();
+    }
+    let mut units: Vec<u16> = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        let b = bytes[i];
+        let cont = |k: usize| bytes.get(i + k).filter(|c| *c & 0xC0 == 0x80).map(|c| u16::from(c & 0x3F));
+        let (unit, used) = match b {
+            0..=0x7F => (Some(u16::from(b)), 1),
+            0xC0..=0xDF => (cont(1).map(|c| u16::from(b & 0x1F) << 6 | c), 2),
+            0xE0..=0xEF => (cont(1).zip(cont(2)).map(|(c1, c2)| u16::from(b & 0x0F) << 12 | c1 << 6 | c2), 3),
+            _ => (None, 1),
+        };
+        units.push(unit.unwrap_or(0xFFFD));
+        i += if unit.is_some() { used } else { 1 };
+    }
+    String::from_utf16_lossy(&units)
+}
+
+fn encode_mutf8(text: &str) -> Vec<u8> {
+    let mut out = Vec::with_capacity(text.len());
+    for unit in text.encode_utf16() {
+        match unit {
+            1..=0x7F => out.push(unit as u8),
+            0 | 0x80..=0x7FF => out.extend_from_slice(&[0xC0 | (unit >> 6) as u8, 0x80 | (unit & 0x3F) as u8]),
+            _ => out.extend_from_slice(&[0xE0 | (unit >> 12) as u8, 0x80 | ((unit >> 6) & 0x3F) as u8, 0x80 | (unit & 0x3F) as u8]),
         }
     }
+    out
+}
+
+fn put_string(out: &mut Vec<u8>, name: &str, value: &str) -> Result<()> {
+    let value = encode_mutf8(value);
+    let len = u16::try_from(value.len()).map_err(|_| Final(tr("Der Text ist zu lang.")))?;
+    out.push(8);
+    out.extend_from_slice(&(name.len() as u16).to_be_bytes());
+    out.extend_from_slice(name.as_bytes());
+    out.extend_from_slice(&len.to_be_bytes());
+    out.extend_from_slice(&value);
+    Ok(())
+}
+
+fn broken() -> Final {
+    Final(tr("Die Serverliste ist beschädigt und bleibt unverändert."))
+}
+
+fn read_servers(path: &Path) -> Result<Option<Vec<u8>>> {
+    match std::fs::metadata(path) {
+        Ok(m) if m.len() > MAX_LEVEL => bail!(Final(tr("Die Serverliste ist zu groß."))),
+        Ok(_) => std::fs::read(path).map(Some).with_context(|| format!("cannot read {}", path.display())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e).with_context(|| format!("cannot read {}", path.display())),
+    }
+}
+
+fn list_head(entries: usize) -> Vec<u8> {
+    let mut out = vec![9];
+    out.extend_from_slice(&7u16.to_be_bytes());
+    out.extend_from_slice(b"servers");
+    out.push(10);
+    out.extend_from_slice(&(entries as i32).to_be_bytes());
+    out
+}
+
+fn insert_entry(bytes: Option<Vec<u8>>, at: usize, entry: &[u8]) -> Result<(Vec<u8>, usize)> {
+    let Some(mut bytes) = bytes else {
+        let mut out = vec![10, 0, 0];
+        out.extend_from_slice(&list_head(1));
+        out.extend_from_slice(entry);
+        out.push(0);
+        return Ok((out, 0));
+    };
+    let found = layout(&bytes).map_err(|_| broken())?;
+    let Some(list) = found.list else {
+        let mut head = list_head(1);
+        head.extend_from_slice(entry);
+        bytes.splice(found.end..found.end, head);
+        return Ok((bytes, 0));
+    };
+    if list.kind != 10 && list.count != 0 {
+        bail!(Final(tr("Die Serverliste hat ein unbekanntes Format und bleibt unverändert.")));
+    }
+    let at = at.min(list.entries.len());
+    let place = match at.checked_sub(1).and_then(|p| list.entries.get(p)) {
+        Some(before) => before.span.end,
+        None => list.kind_at + 5,
+    };
+    bytes.splice(place..place, entry.iter().copied());
+    bytes[list.kind_at] = 10;
+    let count = i32::try_from(list.entries.len() + 1)?;
+    bytes[list.kind_at + 1..list.kind_at + 5].copy_from_slice(&count.to_be_bytes());
+    Ok((bytes, at))
+}
+
+fn checked(out: Vec<u8>, want: usize) -> Result<Vec<u8>> {
+    let got = layout(&out)?.list.map_or(0, |l| l.entries.len());
+    if got != want {
+        bail!("servers.dat came out with {got} entries instead of {want}");
+    }
+    Ok(out)
+}
+
+fn entries_in(bytes: &Option<Vec<u8>>) -> Result<usize> {
+    match bytes {
+        Some(b) => Ok(layout(b).map_err(|_| broken())?.list.map_or(0, |l| l.entries.len())),
+        None => Ok(0),
+    }
+}
+
+fn put_entry(path: &Path, at: usize, entry: &[u8]) -> Result<usize> {
+    let bytes = read_servers(path)?;
+    let before = entries_in(&bytes)?;
+    let (out, placed) = insert_entry(bytes, at, entry)?;
+    super::net::write_atomic(path, &checked(out, before + 1)?)?;
+    Ok(placed)
+}
+
+/// Appends a server to the list at `path`, a servers.dat made new when it is missing; every other byte of the file stays. Returns where the entry stands.
+pub fn add_server(path: &Path, name: &str, address: &str) -> Result<usize> {
+    let mut entry = Vec::new();
+    put_string(&mut entry, "ip", address)?;
+    put_string(&mut entry, "name", name)?;
+    entry.push(0);
+    put_entry(path, usize::MAX, &entry)
+}
+
+/// Takes `server` out of the list at `path` and returns the entry's bytes for [`restore_server`]; refused when the file no longer holds that server at that place.
+pub fn remove_server(path: &Path, server: &Server) -> Result<Vec<u8>> {
+    let stale = || Final(tr("Die Serverliste hat sich geändert."));
+    let mut bytes = read_servers(path)?.ok_or_else(stale)?;
+    let found = layout(&bytes).map_err(|_| broken())?;
+    let list = found.list.filter(|l| l.kind == 10).ok_or_else(stale)?;
+    let raw = list.entries.get(server.at).ok_or_else(stale)?;
+    if raw.server(server.at).as_ref() != Some(server) {
+        return Err(stale().into());
+    }
+    let removed = bytes[raw.span.clone()].to_vec();
+    bytes.drain(raw.span.clone());
+    let count = i32::try_from(list.entries.len() - 1)?;
+    bytes[list.kind_at + 1..list.kind_at + 5].copy_from_slice(&count.to_be_bytes());
+    super::net::write_atomic(path, &checked(bytes, list.entries.len() - 1)?)?;
+    Ok(removed)
+}
+
+/// Puts an entry that [`remove_server`] returned back at place `at`, or at the end when the list is shorter now.
+pub fn restore_server(path: &Path, at: usize, entry: &[u8]) -> Result<()> {
+    put_entry(path, at, entry).map(|_| ())
 }
 
 fn decode_icon(text: &str) -> Option<Vec<u8>> {
@@ -939,14 +1130,198 @@ pub(crate) mod tests {
         assert_eq!(
             list,
             vec![
-                Server { name: "Farm".into(), address: "farm.example:25570".into(), icon: Some(vec![0x89, b'P', b'N', b'G', 0x0d, 0x0a]) },
-                Server { name: "10.0.0.2".into(), address: "10.0.0.2".into(), icon: None }
+                Server { name: "Farm".into(), address: "farm.example:25570".into(), icon: Some(vec![0x89, b'P', b'N', b'G', 0x0d, 0x0a]), at: 0 },
+                Server { name: "10.0.0.2".into(), address: "10.0.0.2".into(), icon: None, at: 2 }
             ]
         );
         for cut in 0..b.len() {
             assert!(parse_servers(&b[..cut]).is_err(), "{cut}");
         }
         assert!(servers(Path::new("missing/servers.dat")).is_empty());
+    }
+
+    fn text(out: &mut Vec<u8>, name: &str, value: &[u8]) {
+        tag(out, 8, name);
+        out.extend_from_slice(&(value.len() as u16).to_be_bytes());
+        out.extend_from_slice(value);
+    }
+
+    fn entry(name: &str, ip: &str, hidden: Option<u8>, extra: bool) -> Vec<u8> {
+        let mut b = Vec::new();
+        if extra {
+            tag(&mut b, 1, "acceptTextures");
+            b.push(1);
+        }
+        if let Some(h) = hidden {
+            tag(&mut b, 1, "hidden");
+            b.push(h);
+        }
+        text(&mut b, "ip", ip.as_bytes());
+        text(&mut b, "name", name.as_bytes());
+        if extra {
+            tag(&mut b, 10, "future");
+            tag(&mut b, 3, "n");
+            b.extend_from_slice(&7i32.to_be_bytes());
+            b.push(0);
+        }
+        b.push(0);
+        b
+    }
+
+    fn list_file(entries: &[Vec<u8>], kind: u8, before: bool, after: bool) -> Vec<u8> {
+        let mut b = Vec::new();
+        tag(&mut b, 10, "");
+        if before {
+            tag(&mut b, 3, "Before");
+            b.extend_from_slice(&1i32.to_be_bytes());
+        }
+        tag(&mut b, 9, "servers");
+        b.push(kind);
+        b.extend_from_slice(&(entries.len() as i32).to_be_bytes());
+        for e in entries {
+            b.extend_from_slice(e);
+        }
+        if after {
+            tag(&mut b, 8, "After");
+            b.extend_from_slice(&2u16.to_be_bytes());
+            b.extend_from_slice(b"ok");
+        }
+        b.push(0);
+        b
+    }
+
+    fn rich() -> (Vec<Vec<u8>>, Vec<u8>) {
+        let entries = vec![entry("Farm", "farm.example", None, true), entry("Quick", "quick.example", Some(1), false), entry("Zwei", "two.example:25570", None, true)];
+        let file = list_file(&entries, 10, true, true);
+        (entries, file)
+    }
+
+    #[test]
+    fn adding_and_removing_a_server_keeps_every_other_byte() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("servers.dat");
+        let (entries, file) = rich();
+        std::fs::write(&path, &file).unwrap();
+        assert_eq!(add_server(&path, "Neu", "new.example").unwrap(), 3);
+        let after = std::fs::read(&path).unwrap();
+        let want = list_file(&[entries.clone(), vec![entry("Neu", "new.example", None, false)]].concat(), 10, true, true);
+        assert_eq!(after, want);
+        assert_eq!(servers(&path).iter().map(|s| s.address.as_str()).collect::<Vec<_>>(), ["farm.example", "two.example:25570", "new.example"]);
+        let gone = servers(&path).into_iter().find(|s| s.address == "new.example").unwrap();
+        let removed = remove_server(&path, &gone).unwrap();
+        assert_eq!(removed, entry("Neu", "new.example", None, false));
+        assert_eq!(std::fs::read(&path).unwrap(), file);
+    }
+
+    #[test]
+    fn a_removed_server_comes_back_where_it_was_with_all_its_tags() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("servers.dat");
+        let (entries, file) = rich();
+        std::fs::write(&path, &file).unwrap();
+        let first = servers(&path).remove(0);
+        let removed = remove_server(&path, &first).unwrap();
+        assert_eq!(removed, entries[0]);
+        assert_eq!(std::fs::read(&path).unwrap(), list_file(&entries[1..], 10, true, true));
+        restore_server(&path, first.at, &removed).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), file);
+        let second = servers(&path).remove(1);
+        assert_eq!(second.at, 2);
+        let removed = remove_server(&path, &second).unwrap();
+        restore_server(&path, 99, &removed).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), file);
+    }
+
+    #[test]
+    fn a_hidden_entry_is_skipped_when_a_visible_one_is_removed() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("servers.dat");
+        let (entries, file) = rich();
+        std::fs::write(&path, &file).unwrap();
+        let two = servers(&path).remove(1);
+        assert_eq!((two.address.as_str(), two.at), ("two.example:25570", 2));
+        remove_server(&path, &two).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), list_file(&entries[..2], 10, true, true));
+        assert_eq!(servers(&path).len(), 1);
+    }
+
+    #[test]
+    fn a_stale_server_is_refused_and_the_file_stays() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("servers.dat");
+        let (_, file) = rich();
+        std::fs::write(&path, &file).unwrap();
+        let mut stale = servers(&path).remove(0);
+        stale.address = "other.example".into();
+        assert!(remove_server(&path, &stale).is_err());
+        let mut far = servers(&path).remove(0);
+        far.at = 9;
+        assert!(remove_server(&path, &far).is_err());
+        assert!(remove_server(&dir.path().join("none.dat"), &far).is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), file);
+    }
+
+    #[test]
+    fn an_empty_list_of_any_kind_takes_a_server_and_a_missing_one_is_made() {
+        let dir = tempfile::tempdir().unwrap();
+        for kind in [0, 10] {
+            let path = dir.path().join(format!("{kind}.dat"));
+            std::fs::write(&path, list_file(&[], kind, true, true)).unwrap();
+            add_server(&path, "A", "a.example").unwrap();
+            assert_eq!(std::fs::read(&path).unwrap(), list_file(&[entry("A", "a.example", None, false)], 10, true, true));
+        }
+        let none = dir.path().join("made").join("servers.dat");
+        add_server(&none, "A", "a.example").unwrap();
+        assert_eq!(std::fs::read(&none).unwrap(), list_file(&[entry("A", "a.example", None, false)], 10, false, false));
+        let mut bare = Vec::new();
+        tag(&mut bare, 10, "");
+        tag(&mut bare, 3, "Other");
+        bare.extend_from_slice(&5i32.to_be_bytes());
+        bare.push(0);
+        let path = dir.path().join("bare.dat");
+        std::fs::write(&path, &bare).unwrap();
+        add_server(&path, "A", "a.example").unwrap();
+        let out = std::fs::read(&path).unwrap();
+        assert!(out.starts_with(&bare[..bare.len() - 1]));
+        assert_eq!(servers(&path).len(), 1);
+    }
+
+    #[test]
+    fn a_damaged_or_foreign_list_is_never_written() {
+        let dir = tempfile::tempdir().unwrap();
+        let (_, file) = rich();
+        let path = dir.path().join("servers.dat");
+        std::fs::write(&path, &file[..file.len() - 3]).unwrap();
+        assert!(add_server(&path, "A", "a.example").is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), &file[..file.len() - 3]);
+        let mut strings = Vec::new();
+        tag(&mut strings, 10, "");
+        tag(&mut strings, 9, "servers");
+        strings.push(8);
+        strings.extend_from_slice(&1i32.to_be_bytes());
+        strings.extend_from_slice(&1u16.to_be_bytes());
+        strings.push(b'x');
+        strings.push(0);
+        std::fs::write(&path, &strings).unwrap();
+        assert!(add_server(&path, "A", "a.example").is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), strings);
+        assert!(add_server(&path, &"x".repeat(70000), "a.example").is_err());
+    }
+
+    #[test]
+    fn names_with_emoji_umlauts_and_nul_round_trip_as_java_writes_them() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("servers.dat");
+        let name = "Bärenhöhle 🐻\0ü";
+        add_server(&path, name, "bär.example").unwrap();
+        let bytes = std::fs::read(&path).unwrap();
+        assert!(bytes.windows(2).any(|w| w == [0xC0, 0x80]));
+        assert!(bytes.windows(6).any(|w| w == [0xED, 0xA0, 0xBD, 0xED, 0xB0, 0xBB]));
+        assert!(!bytes.windows(4).any(|w| w == "🐻".as_bytes()));
+        let got = servers(&path);
+        assert_eq!((got[0].name.as_str(), got[0].address.as_str()), (name, "bär.example"));
+        assert_eq!(decode_mutf8(&[b'a', 0xFF, 0xC3]), "a\u{FFFD}\u{FFFD}");
+        assert_eq!(decode_mutf8(&[0xED, 0xA0]), "\u{FFFD}\u{FFFD}");
     }
 
     #[test]

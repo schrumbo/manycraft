@@ -25,11 +25,11 @@ use crate::ui::theme::files;
 use crate::view::commands::{Extra, Shortcut};
 use crate::view::icons::{Icon, icon};
 use crate::view::kit::button::Button;
-use crate::view::kit::field;
+use crate::view::kit::field::{self, Field};
 use crate::view::kit::menu::{self, Item, Menu};
 use crate::view::kit::more::More;
 use crate::view::kit::row::Row;
-use crate::view::kit::sheet;
+use crate::view::kit::sheet::{self, Card, Primary};
 use crate::view::kit::text::{figure, heading, line, mono, para, secondary, strong};
 use crate::view::kit::{Bounds, Live, after, button_focused, off_ui, toast, use_theme};
 use crate::view::native;
@@ -40,6 +40,11 @@ const TICK: Duration = Duration::from_millis(120);
 const DOUBLE: Duration = Duration::from_millis(400);
 const EXTRA_ROWS: usize = 5;
 const NARROW: f32 = 760.;
+const BAR: f32 = control::M + 2. * space::L;
+
+fn inset(height: f32) -> f32 {
+    height - 2. * frame::RING
+}
 
 thread_local! {
     static BACK: RefCell<Option<(String, PathBuf)>> = const { RefCell::new(None) };
@@ -192,7 +197,12 @@ struct Page {
     scan: State<Option<Rc<Scan>>>,
     view: State<f32>,
     scroll: ScrollController,
+    server_scroll: ScrollController,
+    server_view: State<f32>,
     selected: State<Option<PathBuf>>,
+    server: State<Option<usize>>,
+    writing: State<bool>,
+    refresh: State<u64>,
     work: State<HashMap<PathBuf, Work>>,
     outcome: State<Option<Outcome>>,
     details: State<bool>,
@@ -212,6 +222,9 @@ impl Page {
     }
 
     fn index(&self, slots: &[Slot]) -> Option<usize> {
+        if self.server.try_peek().is_some_and(|s| s.is_some()) {
+            return None;
+        }
         let selected = self.selected.try_peek().and_then(|s| s.clone());
         index_of(&selected, slots)
     }
@@ -366,6 +379,12 @@ impl Page {
             self.outcome.soft(|o| *o = None);
         }
         self.selected.soft(|s| *s = Some(key));
+        self.server.soft(|s| *s = None);
+    }
+
+    fn pick_server(&self, at: usize) {
+        self.server.soft(|s| *s = Some(at));
+        self.selected.soft(|s| *s = None);
     }
 
     fn pick(&self, slots: &[Slot], at: usize, scroll: ScrollController, view: f32) {
@@ -396,6 +415,9 @@ impl Page {
             });
         }
         if !e.modifiers.is_empty() {
+            return false;
+        }
+        if self.server.try_peek().is_some_and(|s| s.is_some()) {
             return false;
         }
         let rows = ((view / files::WORLD_ROW).floor() as isize).max(1);
@@ -656,6 +678,101 @@ impl Page {
         });
     }
 
+    fn recheck(&self) {
+        let mut refresh = self.refresh;
+        let next = *refresh.peek() + 1;
+        refresh.set(next);
+    }
+
+    fn servers_file(&self) -> PathBuf {
+        self.dir.join("servers.dat")
+    }
+
+    fn servers_blocked(&self) -> Option<String> {
+        if games_running(self.store, &self.id) {
+            return Some(tr("Solange ein Spiel dieser Instanz läuft, bleibt die Serverliste, wie sie ist. Das Spiel würde sie beim Beenden überschreiben."));
+        }
+        if let Some(why) = super::blocked(self.store, &self.id) {
+            return Some(why);
+        }
+        self.writing.try_peek().is_some_and(|w| *w).then(|| tr("Warte, bis das fertig ist."))
+    }
+
+    fn ask_add_server(&self) {
+        if let Some(why) = self.servers_blocked() {
+            toast::show(self.store.ui, why, None);
+            return;
+        }
+        let taken = self.with_scan(|s| s.servers.iter().map(|s| s.address.to_lowercase()).collect()).unwrap_or_default();
+        sheet::open(self.store.ui, AddServer { page: self.clone(), taken });
+    }
+
+    fn add_server(&self, name: String, address: String) {
+        if let Some(why) = self.servers_blocked() {
+            toast::show(self.store.ui, why, None);
+            return;
+        }
+        self.writing.soft(|w| *w = true);
+        let (page, path) = (self.clone(), self.servers_file());
+        let shown = if name.is_empty() { address.clone() } else { name.clone() };
+        spawn_in_window(async move {
+            let result = off_ui(move || worlds::add_server(&path, &name, &address)).await;
+            page.writing.soft(|w| *w = false);
+            let what = trf("„%@“ wurde nicht hinzugefügt.", &[&shown]);
+            match result {
+                Some(Ok(_)) => toast::show(page.store.ui, trf("„%@“ hinzugefügt.", &[&shown]), None),
+                Some(Err(e)) => toast::show(page.store.ui, forms::explain_as(what, &e).text, None),
+                None => toast::show(page.store.ui, what, None),
+            };
+            actions::changed(page.store);
+        });
+    }
+
+    fn remove_server(&self, server: Server) {
+        if let Some(why) = self.servers_blocked() {
+            toast::show(self.store.ui, why, None);
+            return;
+        }
+        self.writing.soft(|w| *w = true);
+        let (page, path, id) = (self.clone(), self.servers_file(), self.id.clone());
+        spawn_in_window(async move {
+            let gone = server.clone();
+            let result = off_ui(move || worlds::remove_server(&path, &gone)).await;
+            page.writing.soft(|w| *w = false);
+            let what = trf("„%@“ wurde nicht entfernt.", &[&server.name]);
+            match result {
+                Some(Ok(raw)) => {
+                    page.server.soft(|s| *s = None);
+                    offer_server(page.store, id, server.name, server.at, raw);
+                }
+                Some(Err(e)) => {
+                    toast::show(page.store.ui, forms::explain_as(what, &e).text, None);
+                }
+                None => {
+                    toast::show(page.store.ui, what, None);
+                }
+            }
+            actions::changed(page.store);
+        });
+    }
+
+    fn server_items(&self, server: &Server, go: &Go) -> Vec<Item> {
+        let mut items = Vec::new();
+        if let Go::Ready(run) = go {
+            let run = run.clone();
+            items.push(Item::new("instance.servers.menu.play", trf("Auf „%@“ spielen", &[&server.name]), move |_| run.call(())));
+            items.push(Item::Separator);
+        }
+        let server = server.clone();
+        items.push(self.item("instance.servers.menu.remove".into(), tr("Entfernen"), move |page| page.remove_server(server.clone())).shortcut(Shortcut::bare(Code::Delete).label()).danger());
+        items
+    }
+
+    fn open_server_menu(&self, at: usize, server: &Server, go: &Go, pos: (f32, f32)) {
+        self.pick_server(at);
+        menu::open(self.store.ui, Menu::at(self.server_items(server, go), pos));
+    }
+
     fn restore_snapshot(&self, snap: Snapshot) {
         super::snapshots::ask_restore(self.store, &self.id, snap);
     }
@@ -790,11 +907,21 @@ impl Page {
         {
             push("play".into(), trf("„%@“ spielen", &[&w.name()]), Icon::Play, None, run);
         }
-        for (n, server) in self.with_scan(|s| s.servers.clone()).unwrap_or_default().into_iter().enumerate() {
+        let servers = self.with_scan(|s| s.servers.clone()).unwrap_or_default();
+        let chosen = self.server.try_peek().and_then(|s| *s);
+        for (n, server) in servers.iter().enumerate() {
             if let Go::Ready(run) = self.play_server(&server.address) {
                 push(format!("server.{n}"), trf("Auf „%@“ spielen", &[&server.name]), Icon::Globe, None, run);
             }
         }
+        if let Some(server) = chosen.and_then(|n| servers.get(n)) {
+            let (page, server) = (page.clone(), server.clone());
+            push("server.remove".into(), trf("„%@“ aus der Serverliste entfernen", &[&server.name]), Icon::Close, Some(Shortcut::bare(Code::Delete)), EventHandler::new(move |_| page.remove_server(server.clone())));
+        }
+        let adder_server = page.clone();
+        push("server.add".into(), tr("Server hinzufügen…"), Icon::Plus, None, EventHandler::new(move |_| adder_server.ask_add_server()));
+        let refresher = page.clone();
+        push("server.refresh".into(), tr("Server neu prüfen"), Icon::Refresh, Some(Shortcut::bare(Code::F5)), EventHandler::new(move |_| refresher.recheck()));
         let adder = page.clone();
         push("add".into(), tr("Welt hinzufügen…"), Icon::Plus, None, EventHandler::new(move |_| adder.ask_import()));
         let page = page.clone();
@@ -887,6 +1014,41 @@ fn undo(store: Store, name: String, what: FileUndo) {
     });
 }
 
+fn games_running(store: Store, id: &str) -> bool {
+    store.model.peek().games.values().any(|g| g.instance_id == id && g.phase.is_active())
+}
+
+fn offer_server(store: Store, instance: String, name: String, at: usize, raw: Vec<u8>) {
+    let text = trf("„%@“ entfernt.", &[&name]);
+    let back = EventHandler::new(move |_| put_back(store, instance.clone(), name.clone(), at, raw.clone()));
+    toast::show_kept(store.ui, text, back);
+}
+
+fn put_back(store: Store, instance: String, name: String, at: usize, raw: Vec<u8>) {
+    let Some(dir) = store.model.peek().instance(&instance).map(Instance::dir) else {
+        toast::show(store.ui, tr("Diese Instanz gibt es nicht mehr."), None);
+        return;
+    };
+    if games_running(store, &instance) {
+        toast::show(store.ui, tr("Solange ein Spiel dieser Instanz läuft, bleibt die Serverliste, wie sie ist. Das Spiel würde sie beim Beenden überschreiben."), None);
+        offer_server(store, instance, name, at, raw);
+        return;
+    }
+    spawn_in_window(async move {
+        let (path, entry) = (dir.join("servers.dat"), raw.clone());
+        match off_ui(move || worlds::restore_server(&path, at, &entry)).await {
+            Some(Ok(())) => actions::changed(store),
+            Some(Err(e)) => {
+                toast::show(store.ui, forms::explain_as(tr("Nicht zurückgeholt."), &e).text, None);
+                if !actions::permanent(&e) {
+                    offer_server(store, instance, name, at, raw);
+                }
+            }
+            None => offer_server(store, instance, name, at, raw),
+        }
+    });
+}
+
 fn kept_sizes(scan: State<Option<Rc<Scan>>>, id: &str) -> HashMap<PathBuf, u64> {
     let Some(guard) = scan.try_peek() else { return HashMap::new() };
     let old: &Option<Rc<Scan>> = &guard;
@@ -907,6 +1069,11 @@ fn use_page(store: Store, f: &Facts) -> Page {
     let latest = use_hook(|| Rc::new(Cell::new(0u64)));
     let view = use_state(|| 0.);
     let scroll = use_hook(|| ScrollController::new(0, 0));
+    let server_scroll = use_hook(|| ScrollController::new(0, 0));
+    let server_view = use_state(|| 0.);
+    let server = use_state(|| None::<usize>);
+    let writing = use_state(|| false);
+    let refresh = use_state(|| 0u64);
     let playing: Vec<Uuid> = {
         let m = store.model.read();
         let mut now: Vec<Uuid> = m.games.values().filter(|g| g.instance_id == id && g.phase.is_active()).map(|g| g.account_id).collect();
@@ -967,7 +1134,7 @@ fn use_page(store: Store, f: &Facts) -> Page {
         });
     });
     let target = f.pick.or(f.solo).or_else(|| f.accounts.first().map(|(a, _)| *a));
-    Page { store, id, dir, accounts: f.accounts.clone(), busy: f.busy.clone(), expired: f.expired.clone(), pick: super::play::pick(f), target, quick_ok: crate::core::content::compare_versions(&f.made.game_version, "1.20").is_ge(), scan, view, scroll, selected, work, outcome, details, tick, last }
+    Page { store, id, dir, accounts: f.accounts.clone(), busy: f.busy.clone(), expired: f.expired.clone(), pick: super::play::pick(f), target, quick_ok: crate::core::content::compare_versions(&f.made.game_version, "1.20").is_ge(), scan, view, scroll, server_scroll, server_view, selected, server, writing, refresh, work, outcome, details, tick, last }
 }
 
 #[derive(Clone)]
@@ -991,6 +1158,18 @@ enum Line {
     Server(servers::Entry),
     Snapshot(usize, Snapshot),
     Taking(String),
+    ServerBar(usize),
+    NoServers,
+}
+
+impl Line {
+    fn size(&self) -> f32 {
+        match self {
+            Self::ServerBar(_) => BAR,
+            Self::Server(_) => servers::ROW,
+            _ => files::WORLD_ROW,
+        }
+    }
 }
 
 struct Listing {
@@ -1028,7 +1207,7 @@ fn play_button(id: String, go: &Go) -> Button {
 }
 
 fn row(t: &Theme, page: &Page, at: usize, entry: &Entry) -> Element {
-    let mut row = Row::new(format!("instance.worlds.row.{at}"), entry.title.clone()).detail(entry.detail.clone()).height(files::WORLD_ROW).leading(thumb(t, entry)).selected(entry.selected);
+    let mut row = Row::new(format!("instance.worlds.row.{at}"), entry.title.clone()).detail(entry.detail.clone()).height(inset(files::WORLD_ROW)).leading(thumb(t, entry)).selected(entry.selected);
     if let Some(text) = &entry.working {
         row = row.trailing(figure(t, text.clone(), font::CALLOUT, if entry.selected { t.accent_text } else { t.text2 }));
     } else {
@@ -1044,9 +1223,10 @@ fn row(t: &Theme, page: &Page, at: usize, entry: &Entry) -> Element {
         }
         row = row.reveal(actions);
     }
-    let (press, menu) = (page.clone(), page.clone());
-    let (press_key, menu_key) = (entry.key.clone(), entry.key.clone());
+    let (press, menu, focus) = (page.clone(), page.clone(), page.clone());
+    let (press_key, menu_key, focus_key) = (entry.key.clone(), entry.key.clone(), entry.key.clone());
     row.on_press(move |()| press.press(press_key.clone()))
+        .on_focus(move |()| focus.select(focus_key.clone()))
         .on_secondary(move |at| {
             if let Some(slot) = menu.slot(&menu_key) {
                 menu.open_menu(&slot, at);
@@ -1063,7 +1243,7 @@ fn snapshot_row(page: &Page, at: usize, snap: &Snapshot) -> Element {
     let detail = [when(snap.at), snap.version_line.clone(), bytes(snap.size)].join(" · ");
     let (restore, chosen) = (page.clone(), snap.clone());
     let button = Button::new(format!("instance.worlds.snapshot.{at}"), tr("Wiederherstellen…")).plain().disabled(super::blocked(page.store, &page.id)).on_press(move |_| restore.restore_snapshot(chosen.clone()));
-    Row::new(format!("instance.worlds.snapshot.row.{at}"), snap.reason.label()).glyph(Icon::Undo).detail(detail).height(files::WORLD_ROW).trailing(button).into_element()
+    Row::new(format!("instance.worlds.snapshot.row.{at}"), snap.reason.label()).glyph(Icon::Undo).detail(detail).height(inset(files::WORLD_ROW)).trailing(button).into_element()
 }
 
 /// The saved states below the worlds.
@@ -1080,20 +1260,22 @@ fn sections(snaps: &[Snapshot], taking: Option<f32>) -> Vec<Line> {
 }
 
 fn line_at(item: VirtualItem, d: &Listing) -> Element {
-    let body = match d.lines.get(item.index) {
-        Some(Line::World(entry)) => row(&d.theme, &d.page, item.index, entry),
-        Some(Line::Heading(text)) => heading_row(&d.theme, text),
-        Some(Line::Server(entry)) => servers::ServerLine { entry: entry.clone(), chosen: d.chosen }.into_element(),
-        Some(Line::Snapshot(at, snap)) => snapshot_row(&d.page, *at, snap),
-        Some(Line::Taking(text)) => Row::new("instance.worlds.snapshot.taking", text.clone()).glyph(Icon::Undo).height(files::WORLD_ROW).into_element(),
+    let (body, room) = match d.lines.get(item.index) {
+        Some(Line::World(entry)) => (row(&d.theme, &d.page, item.index, entry), frame::RING),
+        Some(Line::Heading(text)) => (heading_row(&d.theme, text), 0.),
+        Some(Line::Server(entry)) => (servers::ServerLine { entry: entry.clone(), chosen: d.chosen, page: d.page.clone() }.into_element(), frame::RING),
+        Some(Line::Snapshot(at, snap)) => (snapshot_row(&d.page, *at, snap), frame::RING),
+        Some(Line::Taking(text)) => (Row::new("instance.worlds.snapshot.taking", text.clone()).glyph(Icon::Undo).height(inset(files::WORLD_ROW)).into_element(), frame::RING),
+        Some(Line::ServerBar(count)) => (server_bar(&d.theme, &d.page, *count, space::L - space::S), 0.),
+        Some(Line::NoServers) => (rect().width(Size::fill()).height(Size::fill()).padding((0., space::L)).main_align(Alignment::Center).child(secondary(&d.theme, tr("Noch keine Server"))).into_element(), 0.),
         None => return rect().key(item.index).height(Size::px(item.size)).into_element(),
     };
-    rect().key(item.index).width(Size::fill()).height(Size::px(item.size)).child(body).into_element()
+    rect().key(item.index).width(Size::fill()).height(Size::px(item.size)).padding(room).child(body).into_element()
 }
 
-fn list(t: &Rc<Theme>, page: &Page, chosen: State<Option<usize>>, scroll: ScrollController, mut view: State<f32>, item: f32, lines: Vec<Line>) -> Element {
+fn list(t: &Rc<Theme>, page: &Page, scroll: ScrollController, mut view: State<f32>, item: ItemSize, lines: Vec<Line>) -> Element {
     let count = lines.len();
-    VirtualScrollView::new_with_data_controlled(Listing { theme: t.clone(), page: page.clone(), chosen, lines }, line_at, scroll)
+    VirtualScrollView::new_with_data_controlled(Listing { theme: t.clone(), page: page.clone(), chosen: page.server, lines }, line_at, scroll)
         .length(count)
         .item_size(item)
         .scroll_with_arrows(false)
@@ -1149,20 +1331,18 @@ impl Component for Worlds {
         let page = use_page(store, &self.facts);
         let (view, scroll) = (page.view, page.scroll);
         let mut dropping = use_state(|| false);
-        let server_at = use_state(|| None::<usize>);
-        let server_scroll = use_hook(|| ScrollController::new(0, 0));
-        let server_view = use_state(|| 0.);
         let mut width = use_state(|| f32::MAX);
         let _ = page.tick.read();
         let current = page.scan.read().clone().filter(|s| s.id == page.id);
         let selected = page.selected.read().clone();
         let slots = current.as_ref().map(|s| s.slots()).unwrap_or_default();
-        let at = index_of(&selected, &slots);
+        let at = index_of(&selected, &slots).filter(|_| page.server.read().is_none());
         let snaps = current.as_ref().map(|s| s.snaps.clone()).unwrap_or_default();
         use_extras(page.extras(&slots, at, &snaps));
         let proxy = page.pick.or(page.target).and_then(|a| store.model.read().account(a).and_then(|a| a.proxy.clone()));
         let addresses = current.as_ref().map(|s| s.servers.iter().map(|s| s.address.clone()).collect()).unwrap_or_default();
-        let pings = servers::use_pings(&page.id, addresses, proxy);
+        let pings = servers::use_pings(&page.id, addresses, proxy, page.refresh, *store.ui.regained.read());
+        let _ = page.writing.read();
         let Some(scan) = current else {
             return rect().width(Size::fill()).height(Size::fill()).center().child(secondary(&t, tr("Welten werden gelesen …"))).into_element();
         };
@@ -1198,8 +1378,18 @@ impl Component for Worlds {
                 .child(strong(&t, tr("Zum Hinzufügen loslassen"), font::BODY, t.accent_text))
                 .into_element()
         });
-        let two = !scan.servers.is_empty();
-        let wide = two && *width.read() >= NARROW;
+        let wide = *width.read() >= NARROW;
+        let stacked_list = !wide && !slots.is_empty();
+        let pinged = pings.read().clone();
+        let server_lines: Vec<Line> = if scan.servers.is_empty() {
+            vec![Line::NoServers]
+        } else {
+            scan.servers
+                .iter()
+                .enumerate()
+                .map(|(at, s)| Line::Server(servers::Entry { at, server: s.clone(), go: page.play_server(&s.address), saved: scan.server_icons.get(&s.address).cloned(), ping: pinged.get(&s.address).cloned(), scope: (page.id.clone(), page.pick) }))
+                .collect()
+        };
         let mut col = column(wide);
         if slots.is_empty() {
             let adder = page.clone();
@@ -1227,7 +1417,7 @@ impl Component for Worlds {
             }
             if !extra.is_empty() {
                 let rows = extra.len().min(EXTRA_ROWS) as f32;
-                col = col.child(rect().width(Size::fill()).height(Size::px(files::WORLD_ROW * rows)).padding((0., space::S)).child(list(&t, &page, server_at, page.scroll, page.view, files::WORLD_ROW, extra)));
+                col = col.child(rect().width(Size::fill()).height(Size::px(files::WORLD_ROW * rows)).padding((0., space::S)).child(list(&t, &page, page.scroll, page.view, files::WORLD_ROW.into(), extra)));
             }
         } else {
             col = col.child(toolbar(&t, &page, &scan));
@@ -1265,24 +1455,28 @@ impl Component for Worlds {
                 })
                 .collect();
             lines.extend(extra);
-            col = col.child(rect().width(Size::fill()).height(Size::flex(1.)).padding((0., space::S)).child(list(&t, &page, server_at, page.scroll, page.view, files::WORLD_ROW, lines)));
+            let item: ItemSize = if stacked_list {
+                lines.push(Line::ServerBar(scan.servers.len()));
+                lines.extend(server_lines.clone());
+                let sizes: Vec<f32> = lines.iter().map(Line::size).collect();
+                (move |at: usize| sizes.get(at).copied().unwrap_or(files::WORLD_ROW)).into()
+            } else {
+                files::WORLD_ROW.into()
+            };
+            col = col.child(rect().width(Size::fill()).height(Size::flex(1.)).padding((0., space::S)).child(list(&t, &page, page.scroll, page.view, item, lines)));
 
         }
-        let body = if two {
-            let pinged = pings.read().clone();
-            let entries: Vec<Line> = scan
-                .servers
-                .iter()
-                .enumerate()
-                .map(|(at, s)| Line::Server(servers::Entry { at, server: s.clone(), go: page.play_server(&s.address), saved: scan.server_icons.get(&s.address).cloned(), ping: pinged.get(&s.address).cloned(), scope: (page.id.clone(), page.pick) }))
-                .collect();
-            let side = column(wide)
-                .child(server_bar(&t, scan.servers.len()))
-                .child(rect().width(Size::fill()).height(Size::flex(1.)).padding((0., space::S)).child(list(&t, &page, server_at, server_scroll, server_view, servers::ROW, entries)));
-            let both = rect().width(Size::fill()).height(Size::flex(1.)).content(Content::flex()).spacing(space::S).on_sized(move |e: Event<SizedEventData>| width.set_if_modified(Bounds::of(&e).w));
-            (if wide { both.horizontal() } else { both }).child(col).child(side).into_element()
+        let both = rect().width(Size::fill()).height(Size::flex(1.)).content(Content::flex()).spacing(space::S).on_sized(move |e: Event<SizedEventData>| width.set_if_modified(Bounds::of(&e).w));
+        let body = if stacked_list {
+            both.child(col).into_element()
         } else {
-            col.into_element()
+            let list_or_note = if scan.servers.is_empty() {
+                rect().width(Size::fill()).height(Size::flex(1.)).center().child(secondary(&t, tr("Noch keine Server"))).into_element()
+            } else {
+                rect().width(Size::fill()).height(Size::flex(1.)).padding((0., space::S)).child(list(&t, &page, page.server_scroll, page.server_view, servers::ROW.into(), server_lines)).into_element()
+            };
+            let side = column(wide).child(server_bar(&t, &page, scan.servers.len(), space::L)).child(list_or_note);
+            (if wide { both.horizontal() } else { both }).child(col).child(side).into_element()
         };
         root = root.child(body);
         if let Some(w) = wash {
@@ -1297,9 +1491,30 @@ fn column(wide: bool) -> Rect {
     if wide { col.width(Size::flex(1.)).height(Size::fill()) } else { col.width(Size::fill()).height(Size::flex(1.)) }
 }
 
-fn server_bar(t: &Theme, count: usize) -> Element {
+fn bar(t: &Theme, gutter: f32, title: String, count: String, actions: Vec<Element>) -> Element {
+    rect()
+        .width(Size::fill())
+        .height(Size::px(BAR))
+        .padding((0., gutter))
+        .horizontal()
+        .cross_align(Alignment::Center)
+        .spacing(space::XS)
+        .content(Content::flex())
+        .child(rect().width(Size::flex(1.)).horizontal().cross_align(Alignment::Center).spacing(space::XS).child(strong(t, title, font::BODY, t.text1)).child(secondary(t, count)))
+        .children(actions)
+        .into_element()
+}
+
+fn server_bar(t: &Theme, page: &Page, count: usize, gutter: f32) -> Element {
     let text = if count == 1 { tr("1 Server") } else { trf("%lld Server", &[&count]) };
-    rect().width(Size::fill()).padding(space::L).horizontal().cross_align(Alignment::Center).spacing(space::XS).child(strong(t, tr("Server"), font::BODY, t.text1)).child(secondary(t, text)).into_element()
+    let blocked = page.servers_blocked();
+    let (adder, checker) = (page.clone(), page.clone());
+    let mut actions = Vec::new();
+    if count > 0 {
+        actions.push(Button::icon("instance.servers.refresh", Icon::Refresh, tr("Server neu prüfen")).on_press(move |_| checker.recheck()).into_element());
+    }
+    actions.push(Button::new("instance.servers.add", tr("Server hinzufügen…")).glyph(Icon::Plus).disabled(blocked).on_press(move |_| adder.ask_add_server()).into_element());
+    bar(t, gutter, tr("Server"), text, actions)
 }
 
 fn toolbar(t: &Theme, page: &Page, scan: &Scan) -> Element {
@@ -1313,5 +1528,67 @@ fn toolbar(t: &Theme, page: &Page, scan: &Scan) -> Element {
     let count = page.importing().unwrap_or(count);
     let adder = page.clone();
     let add = Button::new("instance.worlds.add", tr("Welt hinzufügen…")).glyph(Icon::Plus).busy(page.importing().is_some()).disabled(page.add_blocked()).on_press(move |_| adder.ask_import());
-    rect().width(Size::fill()).padding(space::L).horizontal().cross_align(Alignment::Center).spacing(space::XS).content(Content::flex()).child(rect().width(Size::flex(1.)).horizontal().cross_align(Alignment::Center).spacing(space::XS).child(strong(t, tr("Welten"), font::BODY, t.text1)).child(secondary(t, count))).child(add).into_element()
+    bar(t, space::L, tr("Welten"), count, vec![add.into_element()])
+}
+
+struct AddServer {
+    page: Page,
+    taken: Vec<String>,
+}
+
+impl PartialEq for AddServer {
+    fn eq(&self, _: &Self) -> bool {
+        false
+    }
+}
+
+fn address_problem(address: &str, taken: &[String]) -> Option<String> {
+    if address.is_empty() {
+        return Some(tr("Gib die Adresse des Servers ein."));
+    }
+    if address.chars().any(char::is_whitespace) {
+        return Some(tr("Eine Adresse hat keine Leerzeichen."));
+    }
+    if address.len() > 255 {
+        return Some(tr("Die Adresse ist zu lang."));
+    }
+    taken.contains(&address.to_lowercase()).then(|| tr("Diesen Server gibt es schon."))
+}
+
+impl Component for AddServer {
+    fn render(&self) -> impl IntoElement {
+        let store = use_store();
+        let name = use_state(String::new);
+        let address = use_state(String::new);
+        let (typed_name, typed_address) = (name.read().trim().to_owned(), address.read().trim().to_owned());
+        let problem = address_problem(&typed_address, &self.taken);
+        let shown = problem.clone().filter(|_| !typed_address.is_empty());
+        let body = rect()
+            .width(Size::fill())
+            .spacing(space::M)
+            .child(Field::new("instance.servers.add.name", name).label(tr("Name")).placeholder(tr("Mein Server")).auto_focus())
+            .child(Field::new("instance.servers.add.address", address).label(tr("Adresse")).placeholder(tr("mc.beispiel.de")).error(shown));
+        let page = self.page.clone();
+        let run = EventHandler::new(move |_| {
+            sheet::close(store.ui);
+            page.add_server(typed_name.clone(), typed_address.clone());
+        });
+        Card::new("instance.servers.add.sheet", tr("Server hinzufügen")).body(body).width(frame::SHEET_NARROW).primary(Primary { label: tr("Hinzufügen"), disabled: problem, danger: false, busy: false, run }).into_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::address_problem;
+
+    #[test]
+    fn an_address_is_checked_before_it_is_written() {
+        let taken = vec!["farm.example:25565".to_owned()];
+        assert!(address_problem("", &taken).is_some());
+        assert!(address_problem("a b", &taken).is_some());
+        assert!(address_problem(&"a".repeat(256), &taken).is_some());
+        assert!(address_problem("Farm.Example:25565", &taken).is_some());
+        assert!(address_problem("farm.example", &taken).is_none());
+        assert!(address_problem("10.0.0.2:25570", &taken).is_none());
+    }
 }
