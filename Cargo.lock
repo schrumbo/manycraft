@@ -3327,7 +3327,7 @@ dependencies = [
 
 [[package]]
 name = "manycraft"
-version = "0.10.0-beta.12"
+version = "1.0.0-rc.1"
 dependencies = [
  "aes",
  "anyhow",
