@@ -34,6 +34,7 @@ pub struct Button {
     tall: bool,
     icon_only: bool,
     focusable: bool,
+    placeholder: bool,
     label_max: Option<f32>,
     tip: Option<String>,
     disabled: Option<String>,
@@ -43,7 +44,7 @@ pub struct Button {
 impl Button {
     /// A button named `id` for the drive tool, showing `label`.
     pub fn new(id: impl Into<String>, label: impl Into<String>) -> Self {
-        Self { id: id.into(), label: label.into(), glyph: None, busy: false, look: Look::Secondary, tall: false, icon_only: false, focusable: true, label_max: None, tip: None, disabled: None, on_press: None }
+        Self { id: id.into(), label: label.into(), glyph: None, busy: false, look: Look::Secondary, tall: false, icon_only: false, focusable: true, placeholder: false, label_max: None, tip: None, disabled: None, on_press: None }
     }
 
     /// A square button that shows only `glyph`; `label` becomes its tooltip and accessible name.
@@ -102,6 +103,13 @@ impl Button {
         self
     }
 
+    /// Marks the button as only taking room: it leaves the Tab order, the accessibility tree and the drive tool, for an owner that draws it invisible.
+    pub fn placeholder(mut self) -> Self {
+        self.placeholder = true;
+        self.focusable = false;
+        self
+    }
+
     /// Caps the label at `width` logical pixels; a longer label ends in an ellipsis, the accessible name keeps all of it.
     pub fn label_max(mut self, width: f32) -> Self {
         self.label_max = Some(width);
@@ -147,7 +155,7 @@ impl Component for Button {
         let mut hovered = use_state(|| false);
         let mut pressed = use_state(|| false);
         let enabled = self.disabled.is_none();
-        let spot = use_spot(&self.id, "button", &self.label, enabled);
+        let mut spot = use_spot(&self.id, "button", &self.label, enabled);
         let (fill, ink) = colors(&t, self.look, enabled);
         let ink = if self.icon_only && enabled && self.look == Look::Plain { t.text2 } else { ink };
         let h = if self.tall { control::L } else { control::M };
@@ -162,8 +170,10 @@ impl Component for Button {
         };
         let on_press = self.on_press.clone();
         let focusable = self.focusable;
+        let placeholder = self.placeholder;
         let mut b = rect()
             .a11y_id(a11y)
+            .a11y_enabled(!self.placeholder)
             .a11y_focusable(enabled && self.focusable)
             .a11y_role(AccessibilityRole::Button)
             .a11y_alt(match &self.disabled {
@@ -176,7 +186,11 @@ impl Component for Button {
             .spacing(space::XS + space::XXS)
             .background(fill)
             .corner_radius(t.shape.control)
-            .on_sized(spot)
+            .on_sized(move |e| {
+                if !placeholder {
+                    spot(e);
+                }
+            })
             .cursor(if enabled { CursorIcon::Pointer } else { CursorIcon::NotAllowed })
             .on_pointer_enter(move |_| hovered.set(true))
             .on_pointer_leave(move |_| {

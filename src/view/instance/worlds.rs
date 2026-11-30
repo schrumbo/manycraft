@@ -32,7 +32,7 @@ use crate::view::kit::text::{figure, heading, line, mono, para, secondary, stron
 use crate::view::kit::{Bounds, Live, after, button_focused, off_ui, toast, use_theme};
 use crate::view::native;
 use crate::view::store::{Store, use_store};
-use crate::view::theme::{Theme, control, files, font, frame, iconsize, space, tile};
+use crate::view::theme::{Theme, control, files, font, frame, iconsize, space, state, tile};
 
 /// What undoing a change to the files of an instance brings back.
 enum FileUndo {
@@ -209,6 +209,7 @@ struct Page {
     server_view: State<f32>,
     selected: State<Option<PathBuf>>,
     server: State<Option<usize>>,
+    fresh: State<Option<String>>,
     writing: State<bool>,
     refresh: State<u64>,
     work: State<HashMap<PathBuf, Work>>,
@@ -388,11 +389,13 @@ impl Page {
         }
         self.selected.soft(|s| *s = Some(key));
         self.server.soft(|s| *s = None);
+        self.fresh.soft(|f| *f = None);
     }
 
     fn pick_server(&self, at: usize) {
         self.server.soft(|s| *s = Some(at));
         self.selected.soft(|s| *s = None);
+        self.fresh.soft(|f| *f = None);
     }
 
     fn pick(&self, slots: &[Slot], at: usize, scroll: ScrollController, view: f32) {
@@ -728,10 +731,17 @@ impl Page {
             page.writing.soft(|w| *w = false);
             let what = trf("„%@“ wurde nicht hinzugefügt.", &[&shown]);
             match result {
-                Some(Ok(_)) => toast::show(page.store.ui, trf("„%@“ hinzugefügt.", &[&shown]), None),
-                Some(Err(e)) => toast::show(page.store.ui, forms::explain_as(what, &e).text, None),
-                None => toast::show(page.store.ui, what, None),
-            };
+                Some(Ok(added)) => {
+                    page.fresh.soft(|f| *f = Some(added.address.clone()));
+                    offer_added(page.clone(), added);
+                }
+                Some(Err(e)) => {
+                    toast::show(page.store.ui, forms::explain_as(what, &e).text, None);
+                }
+                None => {
+                    toast::show(page.store.ui, what, None);
+                }
+            }
             actions::changed(page.store);
         });
     }
@@ -1026,6 +1036,42 @@ fn games_running(store: Store, id: &str) -> bool {
     store.model.peek().games.values().any(|g| g.instance_id == id && g.phase.is_active())
 }
 
+fn offer_added(page: Page, server: Server) {
+    let text = trf("„%@“ hinzugefügt.", &[&server.name]);
+    let store = page.store;
+    toast::show(store.ui, text, Some(EventHandler::new(move |_| take_back_added(page.clone(), server.clone()))));
+}
+
+fn take_back_added(page: Page, server: Server) {
+    let store = page.store;
+    if let Some(why) = page.servers_blocked() {
+        toast::show(store.ui, why, None);
+        offer_added(page, server);
+        return;
+    }
+    page.writing.soft(|w| *w = true);
+    let path = page.servers_file();
+    spawn_in_window(async move {
+        let gone = server.clone();
+        let result = off_ui(move || worlds::remove_server(&path, &gone)).await;
+        page.writing.soft(|w| *w = false);
+        match result {
+            Some(Ok(_)) => {
+                page.fresh.soft(|f| *f = None);
+                page.server.soft(|s| *s = None);
+                actions::changed(store);
+            }
+            Some(Err(e)) => {
+                toast::show(store.ui, forms::explain_as(tr("Nicht zurückgenommen."), &e).text, None);
+                if !actions::permanent(&e) {
+                    offer_added(page, server);
+                }
+            }
+            None => offer_added(page, server),
+        }
+    });
+}
+
 fn offer_server(page: Page, name: String, back: Removed) {
     let text = trf("„%@“ entfernt.", &[&name]);
     let store = page.store;
@@ -1085,6 +1131,7 @@ fn use_page(store: Store, f: &Facts) -> Page {
     let server_scroll = use_hook(|| ScrollController::new(0, 0));
     let server_view = use_state(|| 0.);
     let server = use_state(|| None::<usize>);
+    let fresh = use_state(|| None::<String>);
     let writing = use_state(|| false);
     let refresh = use_state(|| 0u64);
     let playing: Vec<Uuid> = {
@@ -1147,7 +1194,7 @@ fn use_page(store: Store, f: &Facts) -> Page {
         });
     });
     let target = f.pick.or(f.solo).or_else(|| f.accounts.first().map(|(a, _)| *a));
-    Page { store, id, dir, accounts: f.accounts.clone(), busy: f.busy.clone(), expired: f.expired.clone(), pick: super::play::pick(f), target, quick_ok: crate::core::content::compare_versions(&f.made.game_version, "1.20").is_ge(), scan, view, scroll, server_scroll, server_view, selected, server, writing, refresh, work, outcome, details, tick, last }
+    Page { store, id, dir, accounts: f.accounts.clone(), busy: f.busy.clone(), expired: f.expired.clone(), pick: super::play::pick(f), target, quick_ok: crate::core::content::compare_versions(&f.made.game_version, "1.20").is_ge(), scan, view, scroll, server_scroll, server_view, selected, server, fresh, writing, refresh, work, outcome, details, tick, last }
 }
 
 #[derive(Clone)]
@@ -1208,14 +1255,17 @@ fn thumb(t: &Theme, entry: &Entry) -> Element {
     if entry.lone { rect().opacity(tile::DIMMED).child(well).into_element() } else { well.into_element() }
 }
 
-fn play_button(id: String, go: &Go) -> Button {
-    let b = Button::new(id, tr("Spielen")).glyph(Icon::Play);
+fn play_button(id: String, go: &Go, placeholder: bool) -> Element {
+    let mut b = Button::new(id, tr("Spielen")).glyph(Icon::Play);
+    if placeholder {
+        b = b.placeholder();
+    }
     match go {
         Go::Ready(run) => {
             let run = run.clone();
-            b.on_press(move |_| run.call(()))
+            b.on_press(move |_| run.call(())).into_element()
         }
-        Go::Off(why) => b.disabled(Some(why.clone())),
+        Go::Off(why) => rect().opacity(state::DISABLED).child(b.disabled(Some(why.clone()))).into_element(),
     }
 }
 
@@ -1229,7 +1279,7 @@ fn row(t: &Theme, page: &Page, at: usize, entry: &Entry) -> Element {
         }
         let mut actions = rect().horizontal().cross_align(Alignment::Center).spacing(space::S);
         if let Some(go) = entry.play.as_ref().filter(|_| !entry.playing) {
-            actions = actions.child(play_button(format!("instance.worlds.play.{at}"), go));
+            actions = actions.child(play_button(format!("instance.worlds.play.{at}"), go, false));
         }
         if let Some(slot) = page.slot(&entry.key) {
             actions = actions.child(More { id: format!("instance.worlds.more.{at}"), items: page.menu_items(&slot) });
@@ -1356,6 +1406,23 @@ impl Component for Worlds {
         let addresses = current.as_ref().map(|s| s.servers.iter().map(|s| s.address.clone()).collect()).unwrap_or_default();
         let pings = servers::use_pings(&page.id, addresses, proxy, page.refresh, *store.ui.regained.read());
         let _ = page.writing.read();
+        let fresh = page.fresh.read().clone();
+        let fresh_at = fresh.as_ref().and_then(|a| current.as_ref().and_then(|s| s.servers.iter().position(|v| v.address == *a)));
+        let stacked = *width.read() < NARROW && !slots.is_empty();
+        let shown = page.clone();
+        use_side_effect_with_deps(&(fresh_at, stacked), move |(at, stacked)| {
+            let Some(at) = *at else { return };
+            let (page, stacked) = (shown.clone(), *stacked);
+            spawn(async move {
+                after(TICK).await;
+                page.server.soft(|s| *s = Some(at));
+                page.selected.soft(|s| *s = None);
+                let mut scroll = if stacked { page.scroll } else { page.server_scroll };
+                scroll.scroll_to(ScrollPosition::End, Direction::Vertical);
+                after(TICK).await;
+                page.fresh.soft(|f| *f = None);
+            });
+        });
         let Some(scan) = current else {
             return rect().width(Size::fill()).height(Size::fill()).center().child(secondary(&t, tr("Welten werden gelesen …"))).into_element();
         };
@@ -1400,7 +1467,7 @@ impl Component for Worlds {
             scan.servers
                 .iter()
                 .enumerate()
-                .map(|(at, s)| Line::Server(servers::Entry { at, server: s.clone(), go: page.play_server(&s.address), saved: scan.server_icons.get(&s.address).cloned(), ping: pinged.get(&s.address).cloned(), scope: (page.id.clone(), page.pick) }))
+                .map(|(at, s)| Line::Server(servers::Entry { at, focus: fresh.as_deref() == Some(s.address.as_str()), server: s.clone(), go: page.play_server(&s.address), saved: scan.server_icons.get(&s.address).cloned(), ping: pinged.get(&s.address).cloned(), scope: (page.id.clone(), page.pick) }))
                 .collect()
         };
         let mut col = column(wide);

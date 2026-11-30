@@ -560,6 +560,7 @@
   "Accounts aus Prism übernehmen": "Import Accounts from Prism",
   "„%@“ gelöscht.": "“%@” deleted.",
   "Nicht zurückgeholt.": "Not restored.",
+  "Nicht zurückgenommen.": "Not undone.",
   "Es gibt schon eine Instanz mit dieser Kennung.": "An instance with this ID already exists.",
   "Die Instanz liegt nicht mehr im Papierkorb.": "The instance is no longer in the trash.",
   "Mehr geht nicht: höchstens %@.": "No more: at most %@.",

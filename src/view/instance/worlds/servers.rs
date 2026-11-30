@@ -131,6 +131,7 @@ pub(super) struct Entry {
     pub server: Server,
     pub go: Go,
     pub saved: Option<ImageHandle>,
+    pub focus: bool,
     pub ping: Option<Option<Rc<Pinged>>>,
     pub scope: (String, Option<Uuid>),
 }
@@ -147,7 +148,7 @@ impl Entry {
             (Some(Some(a)), Some(Some(b))) => Rc::ptr_eq(a, b),
             _ => false,
         };
-        self.at == other.at && self.server == other.server && self.saved == other.saved && self.scope == other.scope && go && ping
+        self.at == other.at && self.server == other.server && self.saved == other.saved && self.focus == other.focus && self.scope == other.scope && go && ping
     }
 }
 
@@ -256,7 +257,9 @@ impl Component for ServerLine {
         let (key_go, menu_go) = (go.clone(), go.clone());
         let menu_server = e.server.clone();
         let row = row
-            .reveal(play_button(format!("instance.servers.play.{at}"), &play))
+            .reveal(play_button(format!("instance.servers.play.{at}"), &play, false))
+            .reserve(play_button(format!("instance.servers.room.{at}"), &play, true))
+            .autofocus(e.focus)
             .on_press(move |()| {
                 press_page.pick_server(at);
                 let now = Instant::now();
@@ -289,7 +292,7 @@ mod tests {
 
     fn entry(go: Go, scope: (&str, Option<Uuid>)) -> Entry {
         let server = Server { name: "A".into(), address: "a.example".into(), icon: None, at: 0 };
-        Entry { at: 0, server, go, saved: None, ping: None, scope: (scope.0.into(), scope.1) }
+        Entry { at: 0, server, go, saved: None, focus: false, ping: None, scope: (scope.0.into(), scope.1) }
     }
 
     #[test]
