@@ -83,7 +83,8 @@ pub fn detail(g: &Game, m: &Model) -> String {
 /// The second line of a tile: the status word and why, or the reason alone where it already says what the word says.
 pub fn line(g: &Game, m: &Model) -> String {
     match reason(g, m) {
-        Some(r) if g.phase == Phase::LoginNeeded => r,
+        Some(r) if matches!(g.phase, Phase::LoginNeeded) => r,
+        Some(_) if matches!(g.phase, Phase::ServerAway { .. } | Phase::NetworkLost { .. } | Phase::NoNetwork) => detail(g, m),
         Some(r) => format!("{} · {r}", word(g, m)),
         None => detail(g, m),
     }
@@ -123,6 +124,7 @@ pub fn reason(g: &Game, m: &Model) -> Option<String> {
         Phase::Crashed { code: Some(code) } => Some(trf("Beendet mit Code %lld", &[code])),
         Phase::Restarting { .. } => Some(tr("Nach einem Absturz")),
         Phase::LoginNeeded => Some(tr("Anmeldung abgelaufen")),
+        Phase::ServerAway { .. } | Phase::NetworkLost { .. } | Phase::NoNetwork => Some(status(g, None)),
         Phase::Stopped => last.filter(|e| e.kind == Kind::Banned).and_then(|e| said(&e.reason)),
         _ => None,
     }
@@ -384,5 +386,26 @@ mod tests {
         assert_eq!(line(&game(Phase::LoginNeeded), &m), "Anmeldung abgelaufen");
         assert_eq!(line(&game(Phase::Failed { reason: "Kein Java".into() }), &m), "Fehlgeschlagen · Kein Java");
         assert_eq!(line(&game(Phase::Stopped), &m), "Gestoppt");
+    }
+
+    #[test]
+    fn a_game_waiting_out_an_outage_gives_the_tile_text_as_its_reason() {
+        crate::core::i18n::init("de");
+        let m = Model::default();
+        let away = game(Phase::ServerAway { server: "s".into() });
+        assert_eq!(reason(&away, &m).as_deref(), Some("Server weg · verbindet sich wieder, sobald er antwortet"));
+        for phase in [Phase::ServerAway { server: "s".into() }, Phase::NetworkLost { server: "s".into() }, Phase::NoNetwork] {
+            let waiting = game(phase);
+            assert_eq!(reason(&waiting, &m), Some(status(&waiting, None)), "{:?}", waiting.phase);
+            assert_eq!(line(&waiting, &m), status(&waiting, None), "{:?}", waiting.phase);
+            assert_eq!(reason(&Game { stopping: true, ..waiting }, &m), None);
+        }
+        assert_eq!(reason(&game(Phase::NoNetwork), &m).as_deref(), Some("Keine Verbindung · startet, sobald das Internet zurück ist"));
+        for phase in [Phase::ServerAway { server: "s".into() }, Phase::NetworkLost { server: "s".into() }] {
+            let mut lost = game(phase);
+            lost.hint.link_lost = true;
+            assert_eq!(reason(&lost, &m).as_deref(), Some("Keine Verbindung zum Spiel"), "{:?}", lost.phase);
+            assert_eq!(line(&lost, &m), "Keine Verbindung zum Spiel", "{:?}", lost.phase);
+        }
     }
 }

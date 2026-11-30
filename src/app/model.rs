@@ -773,6 +773,21 @@ pub fn proxy_status(fault: Fault) -> String {
     }
 }
 
+/// Tile status line of a running game that waits for the internet to return.
+pub fn network_lost_status() -> String {
+    tr("Keine Verbindung · verbindet sich wieder, sobald das Internet zurück ist")
+}
+
+/// Tile status line of a game that starts once the internet returns.
+pub fn no_network_status() -> String {
+    tr("Keine Verbindung · startet, sobald das Internet zurück ist")
+}
+
+/// Tile status line of a game waiting for a server that stopped answering.
+pub fn server_away_status() -> String {
+    tr("Server weg · verbindet sich wieder, sobald er antwortet")
+}
+
 /// Tile status line of a running game the manager lost contact with.
 pub fn link_status() -> String {
     tr("Keine Verbindung zum Spiel")
@@ -930,9 +945,9 @@ pub fn status(i: &Game, preparing: Option<u8>) -> String {
         Phase::Banned { reason, .. } => banned_status(reason),
         Phase::LoginNeeded => tr("Anmeldung nötig"),
         Phase::Failed { reason } => trf("Start fehlgeschlagen · %@", &[reason]),
-        Phase::NetworkLost { .. } => tr("Keine Verbindung · verbindet sich wieder, sobald das Internet zurück ist"),
-        Phase::ServerAway { .. } => tr("Server weg · verbindet sich wieder, sobald er antwortet"),
-        Phase::NoNetwork => tr("Keine Verbindung · startet, sobald das Internet zurück ist"),
+        Phase::NetworkLost { .. } => network_lost_status(),
+        Phase::ServerAway { .. } => server_away_status(),
+        Phase::NoNetwork => no_network_status(),
         Phase::SignInWait { attempt, of } => trf("Anmeldung gestört · neuer Versuch gleich (%lld von %lld)", &[attempt, of]),
         Phase::Offer { offer, .. } if offer.is_conduct() => tr("Server fragt nach seinen Regeln"),
         Phase::Offer { offer, .. } if offer.required => tr("Server verlangt ein Ressourcenpaket"),
