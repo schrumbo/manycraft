@@ -324,7 +324,7 @@ fn canned_hit(project_id: &str) -> Option<Hit> {
 
 fn canned_details(hit: &Hit) -> Details {
     let body = format!(
-        "<center>\n\n# {title}\n\n</center>\n\n{description}.\n\n![Banner](https://cdn.modrinth.com/canned/banner.png)\n\n## Was es kann\n\n- Läuft mit **Minecraft 26.3**\n- Kostet kaum Leistung\n- Lässt sich im Spiel einstellen\n\n## Fragen\n\nMehr dazu im [Wiki](https://example.org/wiki). Fehler bitte <b>mit Protokoll</b> melden.",
+        "<center>\n\n# {title}\n\n</center>\n\n{description}.\n\n![Banner](https://cdn.modrinth.com/canned/banner.png)\n\n## Features\n\n- Runs on **Minecraft 26.3**\n- Costs almost no performance\n- Configurable in game\n\n## Questions\n\nMore in the [wiki](https://example.org/wiki). Please report bugs <b>with a log</b>.",
         title = hit.title,
         description = hit.description
     );
