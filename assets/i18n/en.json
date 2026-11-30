@@ -2463,5 +2463,9 @@
   "Der Batch „%@“ liegt schon beiseite und bleibt, wo er ist.": "The batch “%@” is already set aside and stays where it is.",
   "Der Batch „%@“ ließ sich nicht beiseitelegen: %@": "The batch “%@” could not be set aside: %@",
   "Der Batch „%@“ bleibt beiseite in %@: Ein Batch mit seiner Kennung ist schon da.": "The batch “%@” stays set aside in %@: a batch with its ID already exists.",
-  "Der Batch „%@“ ließ sich noch nicht zurückholen: %@": "The batch “%@” could not be brought back yet: %@"
+  "Der Batch „%@“ ließ sich noch nicht zurückholen: %@": "The batch “%@” could not be brought back yet: %@",
+  "Companion verwenden": "Use companion",
+  "Gibt es erst ab Minecraft %@.": "Only available from Minecraft %@.",
+  "Der Proxy von %@ braucht ihn, er startet hier immer mit.": "%@'s proxy needs it, so it always starts here.",
+  "Zeigt Status und Chat im Manager. Batches nutzen ihn immer.": "Shows status and chat in the manager. Batches always use it."
 }
