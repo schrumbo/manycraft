@@ -68,6 +68,7 @@ pub mod prism;
 pub mod proxy;
 pub mod ratelimit;
 pub mod reconnect;
+pub mod rollback;
 pub mod scale;
 pub mod scrub;
 pub mod skins;

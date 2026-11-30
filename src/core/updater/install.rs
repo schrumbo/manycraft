@@ -74,25 +74,31 @@ pub struct Plan {
     /// When the app that starts the helper began, to tell it from a later process that got its id.
     #[serde(default)]
     pub started: Option<String>,
+    /// The data folder whose data the version going back to would mangle; set when the helper starts.
+    #[serde(default)]
+    pub home: Option<PathBuf>,
 }
 
 /// The plan that installs the ready update over the running `current`, when there is one this install can take; a ready
 /// pre-release only while `prereleases` are wanted.
 pub fn install_plan(state: &State, dir: &Path, here: &Here, current: &str, prereleases: bool, relaunch: bool) -> Option<Plan> {
     let ready = super::ready_for(state, dir, current, prereleases)?;
-    here.kind.installs_itself().then(|| Plan { rollback: false, kind: here.kind, target: here.target.clone(), file: dir.join(&ready.file), version: ready.version, notes: ready.notes, from: current.to_owned(), relaunch, started: None })
+    here.kind.installs_itself().then(|| Plan { rollback: false, kind: here.kind, target: here.target.clone(), file: dir.join(&ready.file), version: ready.version, notes: ready.notes, from: current.to_owned(), relaunch, started: None, home: None })
 }
 
 /// The plan that puts the kept previous version back.
 pub fn rollback_plan(state: &State, here: &Here, current: &str, relaunch: bool) -> Option<Plan> {
     let previous = super::previous(state)?;
-    here.kind.installs_itself().then(|| Plan { rollback: true, kind: here.kind, target: here.target.clone(), file: previous.path, version: previous.version, notes: String::new(), from: current.to_owned(), relaunch, started: None })
+    here.kind.installs_itself().then(|| Plan { rollback: true, kind: here.kind, target: here.target.clone(), file: previous.path, version: previous.version, notes: String::new(), from: current.to_owned(), relaunch, started: None, home: None })
 }
 
 /// Starts the helper that carries out `plan` once this process has ended.
 pub fn spawn(dir: &Path, plan: &Plan) -> Result<()> {
-    if plan.rollback && release::is_newer(FOLDERS_SINCE, &plan.version) {
-        crate::core::folders::undo_all()?;
+    if plan.rollback {
+        crate::core::rollback::hand_back_secrets(&plan.version)?;
+        if release::is_newer(FOLDERS_SINCE, &plan.version) {
+            crate::core::folders::undo_all()?;
+        }
     }
     let helper_dir = dir.join(HELPER);
     std::fs::create_dir_all(&helper_dir).with_context(|| format!("cannot create {}", helper_dir.display()))?;
@@ -100,7 +106,7 @@ pub fn spawn(dir: &Path, plan: &Plan) -> Result<()> {
     let exe = std::env::current_exe().context("cannot find the running program")?;
     std::fs::copy(&exe, &helper).with_context(|| format!("cannot copy the updater to {}", helper.display()))?;
     let plan_path = dir.join(PLAN);
-    let plan = Plan { started: started(std::process::id()), ..plan.clone() };
+    let plan = Plan { started: started(std::process::id()), home: Some(crate::core::paths::data_dir()), ..plan.clone() };
     super::net::write_atomic(&plan_path, &serde_json::to_vec_pretty(&plan)?)?;
     let mut command = Command::new(&helper);
     command.arg("apply-update").arg(&plan_path).arg(std::process::id().to_string());
@@ -321,6 +327,19 @@ fn install(dir: &Path, plan: &Plan, key: &str, kept: &Path) -> Result<()> {
 
 fn roll_back(plan: &Plan) -> Result<()> {
     ensure!(plan.file.exists(), "the previous version is gone");
+    if let Some(home) = &plan.home {
+        crate::core::rollback::park(home, &plan.version)?;
+    }
+    let result = put_back(plan);
+    if result.is_err()
+        && let Some(home) = &plan.home
+    {
+        let _ = crate::core::rollback::restore(home);
+    }
+    result
+}
+
+fn put_back(plan: &Plan) -> Result<()> {
     match plan.kind {
         Kind::Installer => {
             place_file(&plan.file, &plan.target)?;
@@ -614,6 +633,12 @@ pub fn on_exit(current: &str, prereleases: bool, back: bool, relaunch: bool, lau
 
 static HELD: std::sync::Mutex<Option<crate::core::lock::Guard>> = std::sync::Mutex::new(None);
 
+/// Keeps any helper from starting to install or go back while the guard lives; `None` while one does, or while a
+/// Manycraft is about to hand over to one.
+pub fn hold_off() -> Result<Option<crate::core::lock::Guard>> {
+    crate::core::lock::try_shared(&super::dir().join(RUNNING))
+}
+
 /// Marks this process as a running Manycraft, so a helper never installs under another one.
 pub fn hold() {
     if let Ok(Some(guard)) = crate::core::lock::try_shared(&super::dir().join(RUNNING)) {
@@ -770,7 +795,7 @@ mod tests {
         std::fs::write(&target, b"old version").unwrap();
         let (file, key) = signed(&dir);
         std::fs::write(&file, b"swapped after the download").unwrap();
-        let plan = Plan { rollback: false, kind: Kind::AppImage, target: target.clone(), file: file.clone(), version: "0.6.0".into(), notes: String::new(), from: "0.5.0".into(), relaunch: false, started: None };
+        let plan = Plan { rollback: false, kind: Kind::AppImage, target: target.clone(), file: file.clone(), version: "0.6.0".into(), notes: String::new(), from: "0.5.0".into(), relaunch: false, started: None, home: None };
         assert!(apply(&dir, &plan, &key).is_err());
         assert_eq!(std::fs::read(&target).unwrap(), b"old version");
         let state = super::super::load(&dir);

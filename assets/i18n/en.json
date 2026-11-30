@@ -2457,5 +2457,11 @@
   "Fenster öffnen": "Open window",
   "Server-Ressourcenpakete beim Bild nutzen": "Use server resource packs in pictures",
   "Das Bild zeigt Texturen, Items und Schriften des Server-Pakets. Es wird einmal geladen und von allen Konten geteilt.": "The picture shows the server pack's textures, items and fonts. It is downloaded once and shared by all accounts.",
-  "Das Bild zeigt nur das normale Minecraft, auch wenn das Paket angenommen wurde.": "The picture shows plain Minecraft only, even though the pack was accepted."
+  "Das Bild zeigt nur das normale Minecraft, auch wenn das Paket angenommen wurde.": "The picture shows plain Minecraft only, even though the pack was accepted.",
+  "Die Anmeldungen ließen sich nicht für Version %@ bereitlegen, deshalb bleibt diese Version: %@": "The sign-ins could not be prepared for version %@, so this version stays: %@",
+  "Was die ältere Version nicht kannte, ließ sich noch nicht zurückholen: %@": "What the older version did not know could not be brought back yet: %@",
+  "Der Batch „%@“ liegt schon beiseite und bleibt, wo er ist.": "The batch “%@” is already set aside and stays where it is.",
+  "Der Batch „%@“ ließ sich nicht beiseitelegen: %@": "The batch “%@” could not be set aside: %@",
+  "Der Batch „%@“ bleibt beiseite in %@: Ein Batch mit seiner Kennung ist schon da.": "The batch “%@” stays set aside in %@: a batch with its ID already exists.",
+  "Der Batch „%@“ ließ sich noch nicht zurückholen: %@": "The batch “%@” could not be brought back yet: %@"
 }

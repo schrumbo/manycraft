@@ -1054,6 +1054,19 @@ fn read_ledger(path: &Path) -> HashMap<String, Recorded> {
         .collect()
 }
 
+/// Rewrites the ledger of the instance in `instance_dir` without the size and time columns, the way Manycraft before
+/// 0.10 reads it; this version reads both and adds them again at the next sync.
+pub(super) fn plain_ledger(instance_dir: &Path) -> Result<()> {
+    let path = instance_dir.join(LEDGER);
+    let recorded = read_ledger(&path);
+    if recorded.values().all(|r| r.stamp.is_none()) {
+        return Ok(());
+    }
+    let mut lines: Vec<String> = recorded.iter().map(|(name, r)| format!("{name} {}\n", r.sha1)).collect();
+    lines.sort_unstable();
+    net::write_atomic(&path, lines.concat().as_bytes())
+}
+
 pub(super) fn managed_files(instance_dir: &Path) -> HashMap<String, Recorded> {
     read_ledger(&instance_dir.join(LEDGER))
 }

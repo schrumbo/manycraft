@@ -1,0 +1,16 @@
+{
+  "id": "92812daf660044fb8c168747b0886264",
+  "name": "Spieler",
+  "instance_id": "4eeffcea0942413d88329d7183edb682",
+  "server": "127.0.0.1:25565",
+  "accounts": [
+    "380df991-f603-344c-a090-369bad2a924a",
+    "444cf323-978c-3e83-9288-612345bfec67"
+  ],
+  "join_commands": [],
+  "join_delay_ms": 2000,
+  "background": "saving",
+  "memory_override": null,
+  "launch_parallel": 0,
+  "full_speed": false
+}

@@ -14,7 +14,8 @@ use super::net;
 
 /// Entries kept per instance; older ones fall off.
 pub const KEPT: usize = 50;
-const FILE: &str = "manycraft-history.json";
+/// Name of the history file in a game folder.
+pub const FILE: &str = "manycraft-history.json";
 const MAX_FILE: u64 = 256 * 1024;
 const MAX_REASON: usize = 300;
 
