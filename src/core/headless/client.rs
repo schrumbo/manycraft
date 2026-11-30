@@ -864,7 +864,7 @@ fn log_in(shared: &Shared, spec: &Spec, reader: &mut Reader) -> Result<Option<(L
             c::LOGIN_DISCONNECT => {
                 let json = r.string()?;
                 let value = serde_json::from_str(&json).unwrap_or(Value::String(json));
-                let (reason, cause) = dropped(text::line(&value));
+                let (reason, cause) = dropped(&value);
                 let cause = if verified && cause == DisconnectCause::Auth { DisconnectCause::ServerDown } else { cause };
                 return Ok(Some((reason, cause)));
             }
@@ -947,8 +947,9 @@ fn died() -> String {
     text::english("deathScreen.title").unwrap_or("You Died!").to_owned()
 }
 
-fn dropped(reason: Line) -> (Line, DisconnectCause) {
-    let cause = classify(&reason.keys, &reason.text);
+fn dropped(component: &Value) -> (Line, DisconnectCause) {
+    let reason = text::line(component);
+    let cause = classify(&reason.keys, &text::plain_english(component));
     (reason, cause)
 }
 
@@ -989,7 +990,7 @@ fn configuration(shared: &Shared, link: &mut Link, id: i32, r: &mut In, types: &
             let token = r.i32()?;
             write(link, s::PONG, Out::default().i32(token))?;
         }
-        c::DISCONNECT => return Ok(Some(dropped(text::line(&r.nbt()?)))),
+        c::DISCONNECT => return Ok(Some(dropped(&r.nbt()?))),
         c::FINISH_CONFIGURATION => {
             write(link, s::FINISH_CONFIGURATION, &mut Out::default())?;
             link.phase = Phase::Play;
@@ -1119,7 +1120,7 @@ fn playing(shared: &Shared, link: &mut Link, id: i32, r: &mut In, types: &[ChatT
             let token = r.i32()?;
             write(link, s::PONG, Out::default().i32(token))?;
         }
-        c::DISCONNECT => return Ok(Some(dropped(text::line(&r.nbt()?)))),
+        c::DISCONNECT => return Ok(Some(dropped(&r.nbt()?))),
         c::PLAYER_POSITION => teleported(shared, link, r)?,
         c::LOGIN | c::LEVEL_CHUNK_WITH_LIGHT | c::LIGHT_UPDATE | c::FORGET_LEVEL_CHUNK | c::BLOCK_UPDATE | c::BLOCK_ENTITY_DATA | c::SECTION_BLOCKS_UPDATE => {
             if id == c::LOGIN {
@@ -1428,6 +1429,20 @@ mod tests {
 
     fn spec() -> Spec {
         Spec { key: "k".into(), address: "127.0.0.1:1".into(), name: "Dev".into(), uuid: Uuid::nil(), session: None, account: None, version: "26.3".into(), packs: Packs::Accept, proxy: None, conduct: Vec::new() }
+    }
+
+    #[test]
+    fn a_disconnect_is_classified_the_same_in_every_ui_language() {
+        let german = [("multiplayer.disconnect.ip_banned", "Dein Zugang wurde blockiert, tschüss"), ("disconnect.exceeded_packet_rate", "Zu viele Pakete"), ("disconnect.spam", "Zu viel geschrieben")];
+        for (key, cause) in [("multiplayer.disconnect.ip_banned", DisconnectCause::Banned), ("disconnect.exceeded_packet_rate", DisconnectCause::Kicked), ("disconnect.spam", DisconnectCause::Kicked)] {
+            let component = serde_json::json!({ "translate": key });
+            assert_eq!(dropped(&component).1, cause, "{key} in English");
+            let (shown, got) = super::super::lang::with_table(&german, || dropped(&component));
+            assert_eq!(got, cause, "{key} in German");
+            assert_ne!(shown.text, text::plain_english(&component), "the shown text is the localised one");
+        }
+        let plugin = serde_json::json!({ "text": "You are banned: ", "extra": [{ "translate": "multiplayer.disconnect.generic" }] });
+        assert_eq!(dropped(&plugin).1, DisconnectCause::Banned);
     }
 
     fn shared() -> Shared {

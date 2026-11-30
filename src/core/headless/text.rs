@@ -32,6 +32,7 @@ struct Out {
     events: Vec<Event>,
     last: Option<Style>,
     nested: bool,
+    builtin_only: bool,
 }
 
 impl std::ops::Deref for Out {
@@ -71,8 +72,19 @@ pub fn line(component: &Value) -> Line {
     read(component, false, &mut left)
 }
 
+/// The text of `component` with every translation in the built-in English, whatever the app's language; what the
+/// disconnect classifier reads.
+pub fn plain_english(component: &Value) -> String {
+    let mut left = MAX_VISITS;
+    read_with(component, false, &mut left, true).text
+}
+
 fn read(component: &Value, nested: bool, left: &mut usize) -> Line {
-    let mut out = Out { nested, ..Out::default() };
+    read_with(component, nested, left, false)
+}
+
+fn read_with(component: &Value, nested: bool, left: &mut usize, builtin_only: bool) -> Line {
+    let mut out = Out { nested, builtin_only, ..Out::default() };
     let mut work = vec![Work::Value(component, Style::default(), 0)];
     while let Some(item) = work.pop() {
         if out.text.len() >= MAX_CHARS {
@@ -176,7 +188,8 @@ fn visit<'a>(value: &'a Value, style: Style, depth: usize, out: &mut Out, left: 
                     out.keys.push(key.clone());
                 }
                 let args = map.get("with").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
-                let format = english(key).or_else(|| map.get("fallback").and_then(Value::as_str)).unwrap_or(key);
+                let known = if out.builtin_only { builtin(key) } else { english(key) };
+                let format = known.or_else(|| map.get("fallback").and_then(Value::as_str)).unwrap_or(key);
                 format_into(format, args, style, depth, &mut next);
             } else if let Some(Value::String(selector)) = map.get("selector") {
                 push(out, selector, style);

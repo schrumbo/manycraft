@@ -39,11 +39,12 @@ const DRAFTS_KEPT: usize = 200;
 const LINE_STEP: i32 = 40;
 
 thread_local! {
-    static DRAFTS: RefCell<HashMap<String, String>> = RefCell::new(HashMap::new());
+    static DRAFTS: RefCell<HashMap<String, (u64, String)>> = RefCell::new(HashMap::new());
+    static TICK: Cell<u64> = const { Cell::new(0) };
 }
 
 fn kept_draft(key: &str) -> String {
-    DRAFTS.with(|d| d.borrow().get(key).cloned().unwrap_or_default())
+    DRAFTS.with(|d| d.borrow().get(key).map(|(_, text)| text.clone()).unwrap_or_default())
 }
 
 fn keep_draft(key: &str, text: &str) {
@@ -53,10 +54,14 @@ fn keep_draft(key: &str, text: &str) {
             d.remove(key);
             return;
         }
-        if d.len() >= DRAFTS_KEPT && !d.contains_key(key) {
-            d.clear();
+        if d.len() >= DRAFTS_KEPT
+            && !d.contains_key(key)
+            && let Some(oldest) = d.iter().min_by_key(|(_, (at, _))| *at).map(|(k, _)| k.clone())
+        {
+            d.remove(&oldest);
         }
-        d.insert(key.to_owned(), text.to_owned());
+        let at = TICK.with(|t| t.replace(t.get() + 1));
+        d.insert(key.to_owned(), (at, text.to_owned()));
     });
 }
 
@@ -244,8 +249,8 @@ impl Component for Talk {
         if let Some(why) = refused {
             column = column.child(rect().key("refused").width(Size::fill()).padding((space::XS, space::S)).child(line(&t, trf("Nicht gesendet: %@", &[&refusal_text(why)]), font::CALLOUT, t.text2).width(Size::fill())));
         }
-        keep_draft(&self.key, &draft.read());
-        column.child(composer(store, &key, draft, self.live, self.focus, a11y)).into_element()
+        use_side_effect_with_deps(&self.key, move |key| keep_draft(key, &draft.read()));
+        column.child(Composer { key, draft, live: self.live, focus: self.focus, a11y }).into_element()
     }
 }
 
@@ -277,16 +282,28 @@ fn send(store: Store, key: &str, mut draft: State<String>) {
     draft.set(String::new());
 }
 
-fn composer(store: Store, key: &str, draft: State<String>, live: bool, focus: bool, a11y: AccessibilityId) -> Element {
-    let offline = (!live).then(|| tr("Das Konto ist nicht verbunden."));
-    let (typed, pressed) = (key.to_owned(), key.to_owned());
-    let empty = draft.read().trim().is_empty();
-    let mut field = Field::new("screen.chat", draft).placeholder(tr("Nachricht oder /Befehl")).a11y(a11y).disabled(offline.clone()).on_submit(move |_: String| send(store, &typed, draft));
-    if focus && live {
-        field = field.auto_focus();
+#[derive(PartialEq)]
+struct Composer {
+    key: String,
+    draft: State<String>,
+    live: bool,
+    focus: bool,
+    a11y: AccessibilityId,
+}
+
+impl Component for Composer {
+    fn render(&self) -> impl IntoElement {
+        let (store, draft, key) = (use_store(), self.draft, &self.key);
+        let offline = (!self.live).then(|| tr("Das Konto ist nicht verbunden."));
+        let (typed, pressed) = (key.clone(), key.clone());
+        let empty = draft.read().trim().is_empty();
+        let mut field = Field::new("screen.chat", draft).placeholder(tr("Nachricht oder /Befehl")).a11y(self.a11y).disabled(offline.clone()).on_submit(move |_: String| send(store, &typed, draft));
+        if self.focus && self.live {
+            field = field.auto_focus();
+        }
+        let button = Button::icon("screen.send", Icon::Send, tr("Senden")).disabled(offline.or_else(|| empty.then(|| tr("Schreib zuerst etwas.")))).on_press(move |_| send(store, &pressed, draft));
+        rect().key("chat").width(Size::fill()).horizontal().cross_align(Alignment::Center).spacing(space::S).child(rect().width(Size::flex(1.)).child(field)).child(button).content(Content::flex()).into_element()
     }
-    let button = Button::icon("screen.send", Icon::Send, tr("Senden")).disabled(offline.or_else(|| empty.then(|| tr("Schreib zuerst etwas.")))).on_press(move |_| send(store, &pressed, draft));
-    rect().key("chat").width(Size::fill()).horizontal().cross_align(Alignment::Center).spacing(space::S).child(rect().width(Size::flex(1.)).child(field)).child(button).content(Content::flex()).into_element()
 }
 
 #[derive(PartialEq)]
@@ -584,5 +601,18 @@ mod tests {
             keep_draft(&format!("k{i}"), "x");
         }
         assert!(DRAFTS.with(|d| d.borrow().len()) <= DRAFTS_KEPT);
+    }
+
+    #[test]
+    fn a_full_store_forgets_the_oldest_draft_only() {
+        DRAFTS.with(|d| d.borrow_mut().clear());
+        for i in 0..DRAFTS_KEPT {
+            keep_draft(&format!("k{i}"), "x");
+        }
+        keep_draft("k0", "edited");
+        keep_draft("new", "y");
+        assert_eq!(DRAFTS.with(|d| d.borrow().len()), DRAFTS_KEPT);
+        assert_eq!((kept_draft("k0"), kept_draft("new"), kept_draft("k199")), ("edited".into(), "y".into(), "x".into()));
+        assert_eq!(kept_draft("k1"), "", "the oldest went");
     }
 }

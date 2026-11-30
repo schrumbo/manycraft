@@ -11,7 +11,7 @@ const DOWN: [&str; 17] = ["connection refused", "timed out", "timeout", "connect
 const BAN_WORDS: [&str; 7] = ["banned", "tempbanned", "ipbanned", "blacklisted", "ban", "tempban", "ipban"];
 const BAN_PARTS: [&str; 2] = ["bannt", "gesperrt"];
 
-/// The cause of a drop with translation `keys` (outermost first) and the shown `text`.
+/// The cause of a drop with translation `keys` (outermost first) and its `text` in the built-in English, never the shown one.
 pub fn classify(keys: &[String], text: &str) -> DisconnectCause {
     if let Some(cause) = keys.iter().find_map(|k| by_key(k)) {
         return cause;
@@ -38,7 +38,7 @@ fn by_key(key: &str) -> Option<DisconnectCause> {
         return Some(Auth);
     }
     Some(match key {
-        "multiplayer.disconnect.kicked" | "multiplayer.disconnect.idling" | "multiplayer.disconnect.flying" | "disconnect.kicked" => Kicked,
+        "multiplayer.disconnect.kicked" | "multiplayer.disconnect.idling" | "multiplayer.disconnect.flying" | "disconnect.kicked" | "disconnect.exceeded_packet_rate" | "disconnect.spam" => Kicked,
         "multiplayer.disconnect.duplicate_login" | "multiplayer.disconnect.name_taken" => Duplicate,
         "multiplayer.disconnect.server_shutdown" | "multiplayer.disconnect.slow_login" | "disconnect.timeout" | "disconnect.lost" | "disconnect.closed" | "disconnect.endOfStream" => ServerDown,
         _ => return None,
@@ -91,6 +91,8 @@ mod tests {
         assert_eq!(classify(&keys(&["disconnect.loginFailedInfo.serversUnavailable"]), ""), ServerDown);
         assert_eq!(classify(&keys(&["some.plugin.key", "multiplayer.disconnect.kicked"]), ""), Kicked);
         assert_eq!(classify(&keys(&["disconnect.loginFailed"]), ""), Auth);
+        assert_eq!(classify(&keys(&["disconnect.exceeded_packet_rate"]), "Zu viele Pakete"), Kicked);
+        assert_eq!(classify(&keys(&["disconnect.spam"]), ""), Kicked);
     }
 
     #[test]
