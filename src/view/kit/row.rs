@@ -20,6 +20,8 @@ pub struct Row {
     leading: Option<Element>,
     trailing: Option<Element>,
     reveal: Option<Element>,
+    reserve: Option<Element>,
+    autofocus: bool,
     selected: bool,
     disabled: bool,
     compact: Option<Option<Element>>,
@@ -31,7 +33,7 @@ pub struct Row {
 
 impl Row {
     pub fn new(id: impl Into<String>, title: impl Into<String>) -> Self {
-        Self { id: id.into(), title: title.into(), detail: None, body: None, glyph: None, leading: None, trailing: None, reveal: None, selected: false, disabled: false, compact: None, height: frame::ROW, on_press: None, on_focus: None, on_secondary: None }
+        Self { id: id.into(), title: title.into(), detail: None, body: None, glyph: None, leading: None, trailing: None, reveal: None, reserve: None, autofocus: false, selected: false, disabled: false, compact: None, height: frame::ROW, on_press: None, on_focus: None, on_secondary: None }
     }
 
     /// A second, quieter line under the title.
@@ -67,6 +69,18 @@ impl Row {
     /// Content after the trailing part that shows only while the pointer rests on the row, it is selected or has the keyboard focus, such as its actions.
     pub fn reveal(mut self, reveal: impl IntoElement) -> Self {
         self.reveal = Some(reveal.into_element());
+        self
+    }
+
+    /// Keeps the room of the `reveal` content while it is hidden, so nothing moves when it shows; `placeholder` is drawn invisible and takes no input.
+    pub fn reserve(mut self, placeholder: impl IntoElement) -> Self {
+        self.reserve = Some(placeholder.into_element());
+        self
+    }
+
+    /// Takes the keyboard focus when set, once.
+    pub fn autofocus(mut self, on: bool) -> Self {
+        self.autofocus = on;
         self
     }
 
@@ -121,6 +135,11 @@ impl Component for Row {
                 h.call(());
             }
         });
+        use_side_effect_with_deps(&self.autofocus, move |on| {
+            if *on {
+                a11y.request_focus();
+            }
+        });
         let spot = use_spot(&self.id, "row", &self.title, !self.disabled);
         let disabled = self.disabled;
         let press = (!disabled).then(|| self.on_press.clone()).flatten();
@@ -140,7 +159,7 @@ impl Component for Row {
             .spacing(space::S)
             .corner_radius(t.shape.small + 2.)
             .background(fill)
-            .opacity(if disabled { 0.55 } else { 1. })
+            .opacity(if disabled { crate::view::theme::files::DISABLED } else { 1. })
             .on_sized(spot)
             .cursor(if press.is_some() { CursorIcon::Pointer } else { CursorIcon::Default })
             .on_pointer_over(move |_| {
@@ -201,6 +220,8 @@ impl Component for Row {
         }
         if let Some(reveal) = self.reveal.as_ref().filter(|_| self.selected || *hovered.read() || focus() == Focus::Keyboard) {
             r = r.child(reveal.clone());
+        } else if let Some(room) = &self.reserve {
+            r = r.child(rect().opacity(0.).interactive(false).child(room.clone()));
         }
         r
     }

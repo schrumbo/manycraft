@@ -14,6 +14,7 @@ use crate::view::drive::use_spot;
 use crate::view::icons::{Icon, icon};
 use crate::view::kit::menu::{self, Menu};
 use crate::view::kit::text::line;
+use crate::view::kit::tooltip::WithTip;
 use crate::view::kit::use_theme;
 use crate::view::store::{use_preview, use_store};
 use crate::view::theme::{Theme, font, frame, iconsize, space};
@@ -31,10 +32,12 @@ pub enum Column {
     Attempts,
 }
 
+const ACCOUNT_W: f32 = 136.;
 const SINCE_W: f32 = 112.;
 const STATUS_W: f32 = 136.;
 const ATTEMPTS_W: f32 = 64.;
 const FLEX_MIN: f32 = 112.;
+const CHAR_W: f32 = 6.;
 /// The width of the preview of the row under the pointer.
 pub const PREVIEW_W: f32 = 192.;
 
@@ -67,15 +70,37 @@ impl Column {
         }
     }
 
-    fn width(self) -> Size {
+    fn share(self) -> Share {
         match self {
-            Column::Account | Column::Reason => Size::flex(2.),
-            Column::Server => Size::flex(1.5),
-            Column::Since => Size::px(SINCE_W),
-            Column::Attempts => Size::px(ATTEMPTS_W),
-            Column::Status => Size::px(STATUS_W),
-            _ => Size::flex(1.2),
+            Column::Account => Share::Fixed(ACCOUNT_W),
+            Column::Reason => Share::Flex(3.),
+            Column::Server => Share::Flex(1.5),
+            Column::Since => Share::Fixed(SINCE_W),
+            Column::Attempts => Share::Fixed(ATTEMPTS_W),
+            Column::Status => Share::Fixed(STATUS_W),
+            _ => Share::Flex(1.2),
         }
+    }
+
+    fn width(self) -> Size {
+        match self.share() {
+            Share::Fixed(px) => Size::px(px),
+            Share::Flex(grow) => Size::flex(grow),
+        }
+    }
+
+    /// The width each of `columns` gets in a table `width` wide: fixed ones their size, flexible ones the rest by their share.
+    fn widths(columns: &[Column], width: f32) -> Vec<f32> {
+        let fixed: f32 = columns.iter().map(|c| if let Share::Fixed(px) = c.share() { px } else { 0. }).sum();
+        let grow: f32 = columns.iter().map(|c| if let Share::Flex(g) = c.share() { g } else { 0. }).sum();
+        let free = (width - space::L * 2. - fixed).max(0.);
+        columns
+            .iter()
+            .map(|c| match c.share() {
+                Share::Fixed(px) => px,
+                Share::Flex(g) => free * g / grow,
+            })
+            .collect()
     }
 
     fn numeric(self) -> bool {
@@ -84,6 +109,7 @@ impl Column {
 
     fn least(self) -> f32 {
         match self {
+            Column::Account => ACCOUNT_W,
             Column::Since => SINCE_W,
             Column::Attempts => ATTEMPTS_W,
             Column::Status => STATUS_W,
@@ -103,6 +129,11 @@ impl Column {
         }
         columns
     }
+}
+
+enum Share {
+    Fixed(f32),
+    Flex(f32),
 }
 
 fn server(g: &Game, m: &Model) -> String {
@@ -198,7 +229,7 @@ impl Component for Table {
                     .position(Position::new_absolute().left(0.).top(y))
                     .width(Size::fill())
                     .on_pointer_over(move |_| hovered.set_if_modified(Some((hover_key.clone(), y))))
-                    .child(Row { key, index: i, columns: columns.clone() }),
+                    .child(Row { key, index: i, columns: columns.clone(), w: self.w }),
             );
         }
         body = body.child(header(&t, &columns, sort));
@@ -289,6 +320,7 @@ struct Row {
     key: String,
     index: usize,
     columns: Vec<Column>,
+    w: f32,
 }
 
 impl Component for Row {
@@ -310,7 +342,8 @@ impl Component for Row {
         let severe = matches!(g.phase, Phase::LoginNeeded | Phase::Banned { .. });
         let tone = if severe { t.danger_text } else if g.needs_attention() { t.attention_text } else { t.text2 };
         let ink = if selected { t.accent_text } else { t.text1 };
-        let cell = |c: Column| -> Element {
+        let widths = Column::widths(&self.columns, self.w);
+        let cell = |(c, room): (Column, f32)| -> Element {
             let text = match c {
                 Column::Account => g.name.clone(),
                 Column::Batch => m.batch(&g.batch_id).map(|b| b.name.clone()).unwrap_or_default(),
@@ -326,12 +359,17 @@ impl Component for Row {
                 Column::Account => ink,
                 _ => t.text2,
             };
+            let full = text.clone();
             let mut r = rect().width(c.width()).height(Size::fill()).horizontal().cross_align(Alignment::Center).main_align(if c.numeric() { Alignment::End } else { Alignment::Start }).padding((0., space::S)).spacing(space::S);
             if c == Column::Account {
                 r = r.child(tile::face_view(&t, m.account(g.account_id), face.clone(), matches!(g.phase, Phase::Playing { .. }) && !g.stopping));
             }
             let weight = if c == Column::Account { FontWeight::MEDIUM } else { FontWeight::NORMAL };
-            r.child(line(&t, text, font::CALLOUT, color).font_weight(weight).max_lines(1).text_overflow(TextOverflow::Ellipsis)).into_element()
+            let lead = if c == Column::Account { frame::FACE + space::S } else { 0. };
+            let cut = text.chars().count() as f32 * CHAR_W > room - space::S * 2. - lead;
+            let text = line(&t, text.clone(), font::CALLOUT, color).font_weight(weight).max_lines(1).text_overflow(TextOverflow::Ellipsis);
+            let shown = if cut && !c.numeric() { WithTip::new(Some(full), rect().width(Size::fill()).child(text)).fill().into_element() } else { text.into_element() };
+            r.child(shown).into_element()
         };
         let (key, index) = (self.key.clone(), self.index);
         let menu_key = key.clone();
@@ -369,7 +407,7 @@ impl Component for Row {
                     menu::open(store.ui, Menu::at(tile::context(store, &menu_key), at));
                 }
             })
-            .children(self.columns.iter().map(|&c| cell(c)))
+            .children(self.columns.iter().copied().zip(widths.iter().copied()).map(cell))
             .content(Content::flex());
         if let Some(border) = crate::view::kit::ring(&t, focus()) {
             row = row.border(border);
@@ -414,5 +452,18 @@ mod tests {
             assert!(narrow.contains(&Column::Account) && narrow.contains(&Column::Status), "{width}");
         }
         assert_eq!(Column::fitting(0., true), [Column::Account, Column::Status]);
+    }
+
+    #[test]
+    fn the_reason_takes_what_account_and_the_fixed_columns_leave() {
+        let columns = Column::fitting(1000., false);
+        let widths = Column::widths(&columns, 1000.);
+        let at = |c: Column| widths[columns.iter().position(|x| *x == c).unwrap()];
+        assert_eq!(at(Column::Account), super::ACCOUNT_W);
+        assert!(at(Column::Reason) > at(Column::Server) && at(Column::Reason) > at(Column::Account));
+        assert!((widths.iter().sum::<f32>() - (1000. - 2. * crate::view::theme::space::L)).abs() < 0.01);
+        let narrow = Column::fitting(668., false);
+        assert!(narrow.contains(&Column::Reason));
+        assert!(Column::widths(&narrow, 668.).iter().all(|w| *w >= 0.));
     }
 }

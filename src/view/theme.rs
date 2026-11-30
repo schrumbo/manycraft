@@ -32,6 +32,8 @@ pub mod tile {
 
 /// The worlds, screenshots and logs of an instance.
 pub mod files {
+    /// How faded the action of a row looks while it cannot run.
+    pub const DISABLED: f32 = 0.55;
     /// Height of a world row.
     pub const WORLD_ROW: f32 = 52.;
     /// Side of a world icon.

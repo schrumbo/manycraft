@@ -840,13 +840,15 @@ fn put_entry(path: &Path, entry: &[u8], at: impl FnOnce(&[u8]) -> Option<usize>)
     })
 }
 
-/// Appends a server to the list at `path`, a servers.dat made new when it is missing and no game folder has one; every other byte of the file stays. An empty name becomes the address. Returns where the entry stands.
-pub fn add_server(path: &Path, name: &str, address: &str) -> Result<usize> {
+/// Appends a server to the list at `path`, a servers.dat made new when it is missing and no game folder has one; every other byte of the file stays. An empty name becomes the address. Returns the entry as the list shows it, which [`remove_server`] takes out again.
+pub fn add_server(path: &Path, name: &str, address: &str) -> Result<Server> {
     let mut entry = Vec::new();
     put_string(&mut entry, "ip", address)?;
     put_string(&mut entry, "name", if name.trim().is_empty() { address } else { name })?;
     entry.push(0);
-    put_entry(path, &entry, |_| None)
+    let at = put_entry(path, &entry, |_| None)?;
+    let name = if name.trim().is_empty() { address } else { name };
+    Ok(Server { name: name.to_owned(), address: address.trim().to_owned(), icon: None, at })
 }
 
 /// An entry [`remove_server`] took out, with the neighbours it had, for [`restore_server`].
@@ -1236,15 +1238,34 @@ pub(crate) mod tests {
         let path = dir.path().join("servers.dat");
         let (entries, file) = rich();
         std::fs::write(&path, &file).unwrap();
-        assert_eq!(add_server(&path, "Neu", "new.example").unwrap(), 3);
+        let added = add_server(&path, "Neu", "new.example").unwrap();
+        assert_eq!(added.at, 3);
         let after = std::fs::read(&path).unwrap();
         let want = list_file(&[entries.clone(), vec![entry("Neu", "new.example", None, false)]].concat(), 10, true, true);
         assert_eq!(after, want);
         assert_eq!(servers(&path).iter().map(|s| s.address.as_str()).collect::<Vec<_>>(), ["farm.example", "two.example:25570", "new.example"]);
         let gone = servers(&path).into_iter().find(|s| s.address == "new.example").unwrap();
+        assert_eq!(gone, added);
         let removed = remove_server(&path, &gone).unwrap();
         assert_eq!(removed.entry, entry("Neu", "new.example", None, false));
         assert_eq!(std::fs::read(&path).unwrap(), file);
+    }
+
+    #[test]
+    fn what_adding_returns_is_what_the_list_shows_and_removing_it_leaves_the_rest() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("servers.dat");
+        let (_, file) = rich();
+        std::fs::write(&path, &file).unwrap();
+        let blank = add_server(&path, "  ", " b.example ").unwrap();
+        let named = add_server(&path, " Bee ", "c.example").unwrap();
+        assert_eq!(servers(&path).into_iter().filter(|s| s.at > 2).collect::<Vec<_>>(), [blank.clone(), named.clone()]);
+        remove_server(&path, &blank).unwrap();
+        assert_eq!(servers(&path).last(), Some(&Server { at: 3, ..named }));
+        let fresh = dir.path().join("none.dat");
+        let only = add_server(&fresh, "A", "a.example").unwrap();
+        remove_server(&fresh, &only).unwrap();
+        assert!(servers(&fresh).is_empty());
     }
 
     #[test]
