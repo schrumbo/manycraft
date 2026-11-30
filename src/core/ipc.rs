@@ -310,6 +310,8 @@ pub enum Event {
     Reopen,
     /// Another start of Manycraft asks this one to play an instance, with an account when it names one.
     Play { instance: String, account: Option<String> },
+    /// Another start of Manycraft asks this one to import modpack files, as if they were dropped on the window.
+    Import { paths: Vec<PathBuf> },
 }
 
 #[derive(Deserialize)]
@@ -318,6 +320,7 @@ enum Opening {
     Hello { instance: String, token: String, pid: u32, mod_version: String, #[serde(default)] features: Vec<String> },
     Reopen,
     Play { instance: String, account: Option<String> },
+    Import { paths: Vec<PathBuf> },
 }
 
 struct Link {
@@ -457,7 +460,7 @@ impl Server {
         let stream = Arc::new(stream);
         let mut lines = BufReader::new(StreamReader(Arc::clone(&stream)).take(MAX_LINE));
         let mut line = String::new();
-        let (instance, token, pid, mod_version, features) = match read_message(&mut lines, &mut line) {
+        let (instance, token, pid, mod_version, features) = match read_opening(&mut lines, &mut line) {
             Some(Opening::Hello { instance, token, pid, mod_version, features }) => (instance, token, pid, mod_version, features),
             Some(Opening::Reopen) => {
                 let _ = tx.send(Event::Reopen);
@@ -465,6 +468,13 @@ impl Server {
             }
             Some(Opening::Play { instance, account }) => {
                 let _ = tx.send(Event::Play { instance, account });
+                return;
+            }
+            Some(Opening::Import { paths }) => {
+                let paths: Vec<PathBuf> = paths.into_iter().filter(|p| local_pack(p)).collect();
+                if !paths.is_empty() {
+                    let _ = tx.send(Event::Import { paths });
+                }
                 return;
             }
             None => return,
@@ -510,18 +520,62 @@ impl Read for StreamReader {
     }
 }
 
+/// Whether `path` is an absolute path on a local drive, which no file call on it can send over the network.
+fn local_drive(path: &Path) -> bool {
+    use std::path::Component;
+    #[cfg(windows)]
+    use std::path::Prefix;
+    if !path.is_absolute() {
+        return false;
+    }
+    match path.components().next() {
+        #[cfg(windows)]
+        Some(Component::Prefix(p)) => matches!(p.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_)),
+        Some(Component::RootDir) => cfg!(unix),
+        _ => false,
+    }
+}
+
+fn local_pack(path: &Path) -> bool {
+    local_drive(path) && super::mrpack::importable(path) && path.is_file()
+}
+
+enum Line<T> {
+    Message(T),
+    Unreadable,
+    End,
+}
+
+fn read_line_message<T: serde::de::DeserializeOwned>(lines: &mut BufReader<std::io::Take<StreamReader>>, line: &mut String) -> Line<T> {
+    line.clear();
+    lines.get_mut().set_limit(MAX_LINE);
+    match lines.read_line(line) {
+        Ok(0) | Err(_) => return Line::End,
+        Ok(_) if !line.ends_with('\n') => return Line::End,
+        Ok(_) => {}
+    }
+    match serde_json::from_str(line.trim_end()) {
+        Ok(message) => Line::Message(message),
+        Err(e) => {
+            super::drive::note(format!("ipc unreadable: {e}: {}", line.chars().take(200).collect::<String>()));
+            Line::Unreadable
+        }
+    }
+}
+
+fn read_opening(lines: &mut BufReader<std::io::Take<StreamReader>>, line: &mut String) -> Option<Opening> {
+    match read_line_message(lines, line) {
+        Line::Message(opening) => Some(opening),
+        Line::Unreadable | Line::End => None,
+    }
+}
+
 fn read_message<T: serde::de::DeserializeOwned>(lines: &mut BufReader<std::io::Take<StreamReader>>, line: &mut String) -> Option<T> {
     loop {
-        line.clear();
-        lines.get_mut().set_limit(MAX_LINE);
-        match lines.read_line(line) {
-            Ok(0) | Err(_) => return None,
-            Ok(_) if !line.ends_with('\n') => return None,
-            Ok(_) => {}
-        }
-        match serde_json::from_str(line.trim_end()) {
-            Ok(message) => return Some(message),
-            Err(e) => super::drive::note(format!("ipc unreadable: {e}: {}", line.chars().take(200).collect::<String>())),
+        match read_line_message(lines, line) {
+            Line::Message(message) => return Some(message),
+            Line::Unreadable => {}
+            Line::End => return None,
         }
     }
 }
@@ -824,6 +878,52 @@ mod tests {
             assert_eq!(events.recv_timeout(Duration::from_secs(5)).unwrap(), Event::Play { instance: "abc".into(), account: want });
         }
         assert!(server.connected().is_empty());
+    }
+
+    fn import_line(paths: &[&Path]) -> String {
+        let paths: Vec<&str> = paths.iter().map(|p| p.to_str().unwrap()).collect();
+        format!("{}\n", serde_json::json!({ "t": "import", "paths": paths }))
+    }
+
+    #[test]
+    fn an_import_request_takes_existing_packs_and_nothing_else_without_a_token() {
+        let dir = tempfile::tempdir().unwrap();
+        let (pack, zip, other) = (dir.path().join("Farm.mrpack"), dir.path().join("Export.zip"), dir.path().join("notes.txt"));
+        for p in [&pack, &zip, &other] {
+            std::fs::write(p, b"x").unwrap();
+        }
+        let (server, events) = Server::start().unwrap();
+        let send = |line: String| TcpStream::connect(server.address()).unwrap().write_all(line.as_bytes()).unwrap();
+        send(import_line(&[&pack, &other, &zip, &dir.path().join("gone.mrpack")]));
+        assert_eq!(events.recv_timeout(Duration::from_secs(5)).unwrap(), Event::Import { paths: vec![pack.clone(), zip] });
+        send(import_line(&[dir.path(), &other, Path::new("Farm.mrpack")]));
+        assert!(events.recv_timeout(Duration::from_millis(300)).is_err(), "a folder, another file and a relative path are not imported");
+        assert!(server.connected().is_empty());
+    }
+
+    #[test]
+    fn a_line_that_is_not_an_opening_message_ends_the_connection() {
+        let dir = tempfile::tempdir().unwrap();
+        let pack = dir.path().join("Farm.mrpack");
+        std::fs::write(&pack, b"x").unwrap();
+        let (server, events) = Server::start().unwrap();
+        let mut stream = TcpStream::connect(server.address()).unwrap();
+        stream.write_all(format!("POST / HTTP/1.1\r\n{}", import_line(&[&pack])).as_bytes()).unwrap();
+        assert!(events.recv_timeout(Duration::from_millis(300)).is_err(), "an HTTP request line is no message and later lines are never read");
+    }
+
+    #[test]
+    fn only_paths_on_a_local_drive_are_looked_at() {
+        assert!(!local_drive(Path::new("Farm.mrpack")) && !local_drive(Path::new("sub/Farm.mrpack")));
+        #[cfg(windows)]
+        {
+            assert!(local_drive(Path::new(r"C:\packs\Farm.mrpack")) && local_drive(Path::new(r"\\?\C:\packs\Farm.mrpack")));
+            for remote in [r"\\server\share\Farm.mrpack", r"\\?\UNC\server\share\Farm.mrpack", r"\\.\pipe\Farm.mrpack", r"\Farm.mrpack", r"C:Farm.mrpack"] {
+                assert!(!local_drive(Path::new(remote)), "{remote}");
+            }
+        }
+        #[cfg(unix)]
+        assert!(local_drive(Path::new("/packs/Farm.mrpack")));
     }
 
     #[test]

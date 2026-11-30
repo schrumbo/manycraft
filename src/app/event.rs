@@ -1,6 +1,7 @@
 //! Everything that happens to the application: reports of the games and the fleet, timers that fire, data read from disk and what the user asks for.
 
 use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use uuid::Uuid;
@@ -45,6 +46,8 @@ pub enum Report {
     Reopen,
     /// Another start of Manycraft or a shortcut asked to play `instance`.
     PlayRequest { instance: String, account: Option<String> },
+    /// Another start of Manycraft asked to import the modpack files `paths`.
+    ImportRequest { paths: Vec<PathBuf> },
     /// A new frame of the running game, the `image`-th of its batch.
     Frame { key: String, seq: u32, image: usize },
     /// The saved still of an earlier run, the `image`-th of its batch.
@@ -59,7 +62,7 @@ impl Report {
         match self {
             Report::Launched { key, .. } | Report::Failed { key, .. } | Report::Exited { key, .. } | Report::Seed { key, .. } | Report::ProxyChecked { key, .. } => Some(key),
             Report::Connected { key, .. } | Report::LinkLost { key } | Report::Mod { key, .. } | Report::Frame { key, .. } | Report::Still { key, .. } | Report::Moment { key, .. } => Some(key),
-            Report::Preparing { .. } | Report::Prepared { .. } | Report::Reach { .. } | Report::ServerProbed { .. } | Report::SignIn { .. } | Report::Reopen | Report::PlayRequest { .. } => None,
+            Report::Preparing { .. } | Report::Prepared { .. } | Report::Reach { .. } | Report::ServerProbed { .. } | Report::SignIn { .. } | Report::Reopen | Report::PlayRequest { .. } | Report::ImportRequest { .. } => None,
         }
     }
 }
@@ -190,6 +193,8 @@ pub enum Event {
     SetGroup { instance: String, group: Option<String> },
     /// Plays `instance` for another start or a shortcut, waiting for the first load, and shows it once it can be shown.
     RequestPlay { instance: String, account: Option<String> },
+    /// Offers to import the modpack files `paths` as if they were dropped on the window, waiting for the first load, and shows the manager.
+    RequestImport { paths: Vec<PathBuf> },
     ShowGrid,
     Step(HotkeyAction),
     SendChat { key: String, text: String },

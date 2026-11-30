@@ -23,16 +23,12 @@ struct Found {
     verdict: Result<String, String>,
 }
 
-fn candidate(path: &Path) -> bool {
-    path.is_dir() || path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("mrpack") || e.eq_ignore_ascii_case("zip"))
-}
-
 fn label(path: &Path) -> String {
     path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| path.display().to_string())
 }
 
 fn read(path: PathBuf) -> Found {
-    let verdict = if candidate(&path) {
+    let verdict = if mrpack::importable(&path) {
         mrpack::peek(&path).map_err(|e| install::explain(&label(&path), &e))
     } else {
         Err(trf("„%@“ ist keine .mrpack- oder .zip-Datei.", &[&label(&path)]))
@@ -42,7 +38,15 @@ fn read(path: PathBuf) -> Found {
 
 /// Asks whether to import `paths`, unless a sheet, the palette or a menu has the window's attention.
 pub fn ask(store: Store, paths: Vec<PathBuf>) {
-    if paths.is_empty() || store.ui.layered() {
+    if store.ui.layered() {
+        return;
+    }
+    offer(store, paths);
+}
+
+/// Asks whether to import `paths` now, putting away the palette or a menu that is open; a sheet is replaced.
+pub fn offer(store: Store, paths: Vec<PathBuf>) {
+    if paths.is_empty() {
         return;
     }
     sheet::open(store.ui, Ask { paths });
@@ -105,12 +109,6 @@ impl Component for Ask {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn only_packs_zips_and_folders_are_candidates() {
-        assert!(candidate(Path::new("Farm.mrpack")) && candidate(Path::new("x.ZIP")) && candidate(&std::env::temp_dir()));
-        assert!(!candidate(Path::new("shot.png")) && !candidate(Path::new("mod.jar")) && !candidate(Path::new("noext")));
-    }
 
     #[test]
     fn a_file_that_is_no_pack_says_why() {

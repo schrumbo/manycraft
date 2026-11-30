@@ -57,6 +57,10 @@ pub(super) fn loaded(m: &mut Model, env: &Env, loaded: Loaded, out: &mut Vec<Eff
         for (instance, account) in std::mem::take(&mut m.session.waiting_plays) {
             show::request_play(m, instance, account, out);
         }
+        let waiting = std::mem::take(&mut m.session.waiting_imports);
+        if !waiting.is_empty() {
+            show::request_import(m, waiting, out);
+        }
     }
     for (batch, since) in std::mem::take(&mut m.session.waiting_starts) {
         if env.now.saturating_duration_since(since) > START_WAITS_FOR {

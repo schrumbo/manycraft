@@ -40,7 +40,7 @@ use self::theme::Theme;
 use self::ui::Ui;
 use crate::app::event::Event;
 use crate::core::settings::{self as prefs, Appearance};
-use crate::core::shortcut::Play;
+use crate::core::cli::Start;
 use crate::core::themes::{self, Library};
 
 const SIZE: (f64, f64) = (1280., 820.);
@@ -99,15 +99,16 @@ fn appearance() -> Option<bool> {
     }
 }
 
-/// Opens the manager window and runs until it closes; `play` starts an instance as a desktop shortcut asked.
-pub fn run(play: Option<Play>) {
+/// Opens the manager window and runs until it closes; `start` plays an instance as a desktop shortcut asked or offers
+/// the modpack file a file manager opened Manycraft with.
+pub fn run(start: Option<Start>) {
     let size = drive_size().unwrap_or(SIZE);
     let scale = drive_scale();
     let away = cfg!(target_os = "windows") && crate::core::drive::away();
     let (told, hears) = async_channel::unbounded();
     let close = told.clone();
     native::frame::set_system_frame(crate::core::settings::loaded().system_frame, false);
-    let window = WindowConfig::new_app(Root { play, hears })
+    let window = WindowConfig::new_app(Root { start, hears })
         .with_size(size.0, size.1)
         .with_min_size(MIN.0, MIN.1)
         .with_title("Manycraft")
@@ -131,7 +132,7 @@ pub fn run(play: Option<Play>) {
 }
 
 struct Root {
-    play: Option<Play>,
+    start: Option<Start>,
     hears: async_channel::Receiver<native::Told>,
 }
 
@@ -171,13 +172,15 @@ impl App for Root {
         });
         let s = *root.read();
         ui.resize((s.width, s.height));
-        let play = self.play.clone();
+        let start = self.start.clone();
         let hears = self.hears.clone();
         let store = use_provide_context(move || {
             let store = Store::create(ui);
             store.start();
-            if let Some(play) = play {
-                store.dispatch(Event::RequestPlay { instance: play.instance, account: play.account });
+            match start {
+                Some(Start::Play(play)) => store.dispatch(Event::RequestPlay { instance: play.instance, account: play.account }),
+                Some(Start::Import(paths)) => store.dispatch(Event::RequestImport { paths }),
+                None => {}
             }
             if let Some(device) = drive_scale() {
                 let os = *OS_SCALE.lock().unwrap_or_else(|e| e.into_inner());

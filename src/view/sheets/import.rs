@@ -2,7 +2,7 @@
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::rc::Rc;
 
 use freya::prelude::*;
@@ -282,7 +282,7 @@ impl Flow {
     }
 
     fn dropped(self, paths: Vec<PathBuf>) {
-        let (packs, other): (Vec<PathBuf>, Vec<PathBuf>) = paths.into_iter().partition(|p| packable(p));
+        let (packs, other): (Vec<PathBuf>, Vec<PathBuf>) = paths.into_iter().partition(|p| crate::core::mrpack::importable(p));
         if packs.is_empty() && !other.is_empty() {
             let mut note = self.note;
             note.set(Some(tr("Nur .mrpack- und .zip-Dateien lassen sich installieren.")));
@@ -378,10 +378,6 @@ impl Flow {
         sheet::close(self.store.ui);
         install::start(self.store, sources);
     }
-}
-
-fn packable(path: &Path) -> bool {
-    path.is_dir() || path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("mrpack") || e.eq_ignore_ascii_case("zip"))
 }
 
 fn primary_held(m: Modifiers) -> bool {
@@ -815,13 +811,6 @@ mod tests {
 
     fn library(items: Vec<Found>) -> Library {
         Library { launcher: Launcher::Prism, root: "root".into(), instances: items }
-    }
-
-    #[test]
-    fn only_packs_zips_and_folders_are_taken_from_a_drop() {
-        assert!(packable(Path::new("Farm.mrpack")) && packable(Path::new("Farm.MRPACK")) && packable(Path::new("export.zip")));
-        assert!(!packable(Path::new("shot.png")) && !packable(Path::new("mod.jar")) && !packable(Path::new("noext")));
-        assert!(packable(&std::env::temp_dir()));
     }
 
     #[test]

@@ -231,6 +231,17 @@ pub(super) fn request_play(m: &mut Model, instance: String, account: Option<Stri
     }
 }
 
+/// Offers to import the modpack files `paths` as if they were dropped on the window and brings the manager up; waits
+/// for the first load when the data is not there yet.
+pub(super) fn request_import(m: &mut Model, paths: Vec<std::path::PathBuf>, out: &mut Vec<Effect>) {
+    if !m.loaded {
+        m.session.waiting_imports.extend(paths);
+        return;
+    }
+    show_grid(m, out);
+    out.push(Effect::ImportFiles(paths));
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::super::effect::Effect;
@@ -302,6 +313,35 @@ mod tests {
         let fx = report(&mut m, &s, Report::PlayRequest { instance: "abc".into(), account: Some("acc".into()) });
         assert_eq!(m.session.waiting_plays, vec![("abc".to_owned(), Some("acc".to_owned()))]);
         assert!(!fx.iter().any(|e| matches!(e, Effect::ShowManager)));
+    }
+
+    #[test]
+    fn an_import_request_waits_for_the_first_load_then_shows_the_manager_and_offers_the_file() {
+        let s = settings();
+        let (mut m, _) = setup(Phase::Stopped, AccountKind::Offline, &[]);
+        m.loaded = false;
+        let (one, two) = (std::path::PathBuf::from("Farm.mrpack"), std::path::PathBuf::from("Mine.zip"));
+        report(&mut m, &s, Report::ImportRequest { paths: vec![one.clone()] });
+        let fx = report(&mut m, &s, Report::ImportRequest { paths: vec![two.clone()] });
+        assert_eq!(m.session.waiting_imports, [one.clone(), two.clone()]);
+        assert!(!fx.iter().any(|e| matches!(e, Effect::ImportFiles(_) | Effect::ShowManager)));
+        let fx = adopt(&mut m, &s, Vec::new());
+        assert!(m.session.waiting_imports.is_empty());
+        let shown = fx.iter().position(|e| matches!(e, Effect::ShowManager)).expect("the manager comes up");
+        let offered = fx.iter().position(|e| matches!(e, Effect::ImportFiles(p) if *p == [one.clone(), two.clone()])).expect("all files are offered together");
+        assert!(shown < offered);
+        let fx = adopt(&mut m, &s, Vec::new());
+        assert!(!fx.iter().any(|e| matches!(e, Effect::ImportFiles(_))), "once");
+    }
+
+    #[test]
+    fn an_import_request_after_the_load_is_offered_at_once() {
+        let s = settings();
+        let (mut m, _) = setup(Phase::Stopped, AccountKind::Offline, &[]);
+        m.loaded = true;
+        let fx = run(&mut m, &s, std::time::Instant::now(), Event::RequestImport { paths: vec!["Farm.mrpack".into()] });
+        assert!(fx.iter().any(|e| matches!(e, Effect::ShowManager)));
+        assert_eq!(fx.iter().filter(|e| matches!(e, Effect::ImportFiles(_))).count(), 1);
     }
 
     #[test]

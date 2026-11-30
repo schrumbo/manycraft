@@ -203,6 +203,8 @@ pub struct Session {
     pub lost: HashSet<String>,
     /// Plays asked for before the data was read, by instance and account.
     pub waiting_plays: Vec<(String, Option<String>)>,
+    /// Modpack files to import asked for before the data was read.
+    pub waiting_imports: Vec<std::path::PathBuf>,
     /// Batch starts asked for before a load knew the batch, by batch and when they were asked.
     pub waiting_starts: Vec<(String, Instant)>,
     pub watch: Watch,

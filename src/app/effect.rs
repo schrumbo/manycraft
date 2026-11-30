@@ -98,6 +98,8 @@ pub enum Effect {
     Slim { tray: bool },
     AddAccount,
     ShowInstance(String),
+    /// Offers to import these modpack files as if they were dropped on the window, once nothing else holds the window's attention.
+    ImportFiles(Vec<PathBuf>),
     RememberAccount { instance: String, account: Uuid },
     /// Keeps `0` as the account that plays instances alone that name none.
     SaveActiveAccount(Uuid),

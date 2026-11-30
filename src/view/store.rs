@@ -29,6 +29,7 @@ use crate::app::route::{self, Route};
 
 const COALESCE: Duration = Duration::from_millis(40);
 const POPUP_TOGGLE: Duration = Duration::from_millis(300);
+const SHEET_WAIT: Duration = Duration::from_millis(250);
 
 /// An RGBA frame on its way from the fleet threads to the UI thread.
 pub struct Raw {
@@ -456,6 +457,7 @@ impl Store {
                 self.faces.write().retain(|id, _| accounts.contains(id));
             }
             Effect::ShowInstance(id) => self.ui.page.set(Page::Instance(id)),
+            Effect::ImportFiles(paths) => self.offer_import(paths),
             Effect::SaveColor { ids, color } => {
                 let (tx, rx) = async_channel::bounded(1);
                 let _ = std::thread::Builder::new().name("color".into()).spawn(move || {
@@ -830,6 +832,15 @@ impl Store {
         let card = sheet::Card::new("tray", tr("Manycraft läuft weiter")).message(text).primary(ok).inform().width(super::theme::frame::SHEET * 0.8).into_element();
         self.side().borrow_mut().explaining = Some(sheet::Sheet(card.clone()));
         sheet::open(self.ui, card);
+    }
+
+    fn offer_import(self, paths: Vec<std::path::PathBuf>) {
+        spawn_in_window(async move {
+            while self.ui.sheet.peek().is_some() {
+                after(SHEET_WAIT).await;
+            }
+            super::sheets::dropped::offer(self, paths);
+        });
     }
 
     fn ask_quit(self, running: usize) {

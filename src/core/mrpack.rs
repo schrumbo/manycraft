@@ -718,12 +718,23 @@ pub fn with_extension(path: PathBuf) -> PathBuf {
     if path.extension().is_some() { path } else { path.with_extension(EXTENSION) }
 }
 
+/// Whether [`import`] is worth trying on `path`: a folder, a `.mrpack` or a `.zip`.
+pub fn importable(path: &Path) -> bool {
+    path.is_dir() || path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case(EXTENSION) || e.eq_ignore_ascii_case("zip"))
+}
+
 #[cfg(test)]
 mod tests {
     use std::fs;
     use std::io::Cursor;
 
     use super::*;
+
+    #[test]
+    fn only_packs_zips_and_folders_are_importable() {
+        assert!(importable(Path::new("Farm.mrpack")) && importable(Path::new("Farm.MRPACK")) && importable(Path::new("x.ZIP")) && importable(&std::env::temp_dir()));
+        assert!(!importable(Path::new("shot.png")) && !importable(Path::new("mod.jar")) && !importable(Path::new("noext")));
+    }
 
     fn sha1_of(bytes: &[u8]) -> String {
         hex(&Sha1::digest(bytes))

@@ -109,6 +109,7 @@ impl Runtime {
                 Update::Ipc(Event::Reopen) => Report::Reopen,
                 Update::Ipc(Event::Picture { .. }) => continue,
                 Update::Ipc(Event::Play { instance, account }) => Report::PlayRequest { instance, account },
+                Update::Ipc(Event::Import { paths }) => Report::ImportRequest { paths },
             });
         }
         Reports { reports, images, faces }

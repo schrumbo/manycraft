@@ -23,11 +23,17 @@ fn main() {
     if core::updater::install::boot(env!("CARGO_PKG_VERSION")) {
         return;
     }
+    let start = core::cli::start(&std::env::args_os().skip(1).collect::<Vec<_>>());
     match core::adopt::claim() {
         Ok(core::adopt::Claim::Manager) => {}
         Ok(core::adopt::Claim::Taken) => {
-            let handed = match core::shortcut::Play::parse(&args) {
-                Some(play) => core::adopt::play_first(&play),
+            let handed = match &start {
+                Some(core::cli::Start::Play(play)) => core::adopt::play_first(play),
+                Some(core::cli::Start::Import(paths)) if paths.iter().any(|p| p.to_str().is_none()) => {
+                    refuse_import(paths);
+                    core::adopt::reopen_first()
+                }
+                Some(core::cli::Start::Import(paths)) => core::adopt::import_first(paths),
                 None => core::adopt::reopen_first(),
             };
             if !handed {
@@ -39,7 +45,7 @@ fn main() {
     }
     let lang = std::env::var("MANYCRAFT_LANG").ok().filter(|l| !l.is_empty()).or_else(|| core::settings::loaded().language.clone());
     core::i18n::init(lang.as_deref().unwrap_or_default());
-    view::run(core::shortcut::Play::parse(&args));
+    view::run(start);
 }
 
 fn refuse_start(error: &anyhow::Error, window: bool) {
@@ -50,6 +56,13 @@ fn refuse_start(error: &anyhow::Error, window: bool) {
         let text = core::i18n::trf("Vor dem ersten Start dieser Version sichert Manycraft deine Accounts, Instanzen, Batches und Einstellungen. Das hat nicht geklappt, deshalb wurde nichts verändert. Prüfe, ob genug Speicherplatz frei ist, und starte Manycraft dann erneut.\n\nDetails: %@", &[&format!("{error:#}")]);
         rfd::MessageDialog::new().set_level(rfd::MessageLevel::Error).set_title(core::i18n::tr("Manycraft kann nicht starten")).set_description(text).set_buttons(rfd::MessageButtons::Ok).show();
     }
+}
+
+fn refuse_import(paths: &[std::path::PathBuf]) {
+    core::i18n::init(&std::env::var("MANYCRAFT_LANG").unwrap_or_default());
+    let name = paths.iter().find(|p| p.to_str().is_none()).map(|p| p.display().to_string()).unwrap_or_default();
+    let text = core::i18n::trf("Der Pfad „%@“ lässt sich nicht an das laufende Manycraft übergeben, weil er Zeichen enthält, die kein Text sind. Ziehe die Datei stattdessen auf das Fenster.", &[&name]);
+    rfd::MessageDialog::new().set_level(rfd::MessageLevel::Warning).set_title(core::i18n::tr("Datei nicht geöffnet")).set_description(text).set_buttons(rfd::MessageButtons::Ok).show();
 }
 
 fn log_panics() {

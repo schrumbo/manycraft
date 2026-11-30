@@ -18,6 +18,8 @@ const RECORD_FILE: &str = "launched.json";
 const ADDRESS_FILE: &str = "manager.address";
 const LOCK_FILE: &str = "manager.lock";
 const REOPEN_TIMEOUT: Duration = Duration::from_secs(2);
+const HANDOVER_PATIENCE: Duration = Duration::from_secs(3);
+const HANDOVER_RETRY: Duration = Duration::from_millis(100);
 #[cfg(unix)]
 const EXIT_POLL: Duration = Duration::from_millis(50);
 
@@ -185,6 +187,23 @@ pub fn reopen_first() -> bool {
 /// Asks the running manager to play an instance. False when it does not answer.
 pub fn play_first(play: &super::shortcut::Play) -> bool {
     send_first(&serde_json::json!({ "t": "play", "instance": play.instance, "account": play.account }))
+}
+
+/// Asks the running manager to import the modpack files `paths`, trying for a moment when a manager that just started
+/// has not opened its port yet. False when it does not answer or a path is not text.
+pub fn import_first(paths: &[PathBuf]) -> bool {
+    let Some(paths) = paths.iter().map(|p| p.to_str()).collect::<Option<Vec<_>>>() else { return false };
+    let message = serde_json::json!({ "t": "import", "paths": paths });
+    let until = std::time::Instant::now() + HANDOVER_PATIENCE;
+    loop {
+        if send_first(&message) {
+            return true;
+        }
+        if std::time::Instant::now() >= until {
+            return false;
+        }
+        std::thread::sleep(HANDOVER_RETRY);
+    }
 }
 
 fn send_first(message: &serde_json::Value) -> bool {

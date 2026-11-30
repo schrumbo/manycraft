@@ -47,6 +47,27 @@ pub fn is_command(first: &str) -> bool {
     COMMANDS.iter().any(|(name, _)| *name == first)
 }
 
+/// What a start without a subcommand asks the manager for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Start {
+    Play(super::shortcut::Play),
+    /// Import these modpacks, as absolute paths to existing files.
+    Import(Vec<std::path::PathBuf>),
+}
+
+/// What the command line asks for: a play, else the modpack files a file manager opens Manycraft with.
+pub fn start(args: &[std::ffi::OsString]) -> Option<Start> {
+    let text: Vec<String> = args.iter().map(|a| a.to_string_lossy().into_owned()).collect();
+    if let Some(play) = super::shortcut::Play::parse(&text) {
+        return Some(Start::Play(play));
+    }
+    if args.first().and_then(|a| a.to_str()).is_some_and(|a| a.starts_with('-') || is_command(a)) {
+        return None;
+    }
+    let paths: Option<Vec<std::path::PathBuf>> = args.iter().map(|a| Some(std::path::Path::new(a)).filter(|p| p.is_file() && super::mrpack::importable(p)).and_then(|p| std::path::absolute(p).ok())).collect();
+    paths.filter(|p| !p.is_empty()).map(Start::Import)
+}
+
 fn help(_: &[String]) -> i32 {
     println!("manycraft [--play <instance> [--account <id>]] [file.mrpack]
 
@@ -66,3 +87,76 @@ pub fn attach_console() {
 /// Lets output reach the console this process was started from.
 #[cfg(not(windows))]
 pub fn attach_console() {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn line(parts: &[&str]) -> Vec<std::ffi::OsString> {
+        parts.iter().map(std::ffi::OsString::from).collect()
+    }
+
+    #[test]
+    fn one_modpack_file_is_an_import_with_an_absolute_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let pack = dir.path().join("Farm.mrpack");
+        std::fs::write(&pack, b"x").unwrap();
+        let Some(Start::Import(paths)) = start(&line(&[pack.to_str().unwrap()])) else { panic!("no import") };
+        assert_eq!(paths.len(), 1);
+        assert!(paths[0].is_absolute() && paths[0].is_file());
+        assert_eq!(paths[0].file_name(), pack.file_name());
+    }
+
+    #[test]
+    fn several_files_are_one_import_and_one_bad_one_spoils_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let (a, b, c) = (dir.path().join("A.mrpack"), dir.path().join("B.zip"), dir.path().join("c.png"));
+        for p in [&a, &b, &c] {
+            std::fs::write(p, b"x").unwrap();
+        }
+        let both = line(&[a.to_str().unwrap(), b.to_str().unwrap()]);
+        assert!(matches!(start(&both), Some(Start::Import(paths)) if paths.len() == 2));
+        assert_eq!(start(&line(&[a.to_str().unwrap(), c.to_str().unwrap()])), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_file_whose_name_is_no_text_is_still_found() {
+        use std::os::unix::ffi::OsStringExt;
+        let dir = tempfile::tempdir().unwrap();
+        let mut name = b"odd-\xff".to_vec();
+        name.extend_from_slice(b".mrpack");
+        let pack = dir.path().join(std::ffi::OsString::from_vec(name));
+        std::fs::write(&pack, b"x").unwrap();
+        assert!(matches!(start(&[pack.into_os_string()]), Some(Start::Import(paths)) if paths.len() == 1));
+    }
+
+    #[test]
+    fn a_play_wins_over_a_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let pack = dir.path().join("Farm.mrpack");
+        std::fs::write(&pack, b"x").unwrap();
+        let file = pack.to_str().unwrap();
+        let play = Some(Start::Play(super::super::shortcut::Play { instance: "abc".into(), account: None }));
+        assert_eq!(start(&line(&["--play", "abc", file])), play);
+        assert_eq!(start(&line(&[file, "--play", "abc"])), play);
+    }
+
+    #[test]
+    fn a_subcommand_a_flag_a_missing_path_or_another_file_is_no_import() {
+        let dir = tempfile::tempdir().unwrap();
+        let other = dir.path().join("shot.png");
+        let folder = dir.path().join("Folder.mrpack");
+        std::fs::write(&other, b"x").unwrap();
+        std::fs::create_dir(&folder).unwrap();
+        assert_eq!(start(&[]), None);
+        assert_eq!(start(&line(&["login"])), None);
+        assert_eq!(start(&line(&["--help"])), None);
+        assert_eq!(start(&line(&[dir.path().join("gone.mrpack").to_str().unwrap()])), None);
+        assert_eq!(start(&line(&[other.to_str().unwrap()])), None);
+        assert_eq!(start(&line(&[folder.to_str().unwrap()])), None, "a folder is no file");
+        let pack = dir.path().join("Farm.mrpack");
+        std::fs::write(&pack, b"x").unwrap();
+        assert_eq!(start(&line(&[pack.to_str().unwrap(), "extra"])), None, "a name that is no file spoils it");
+    }
+}

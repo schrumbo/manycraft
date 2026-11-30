@@ -2216,7 +2216,7 @@ fn print_event(names: &HashMap<String, String>, event: &ipc::Event) {
         ipc::Event::Message { instance, message } => println!("{}: {message:?}", name(instance)),
         ipc::Event::Disconnected { instance } => println!("{} disconnected", name(instance)),
         ipc::Event::Picture { instance, width, height, .. } => println!("{} picture {width}x{height}", name(instance)),
-        ipc::Event::Reopen | ipc::Event::Play { .. } => {}
+        ipc::Event::Reopen | ipc::Event::Play { .. } | ipc::Event::Import { .. } => {}
     }
 }
 

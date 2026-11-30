@@ -48,6 +48,7 @@ pub(super) struct Fx {
     pub game_focused: bool,
     pub show_grid: bool,
     pub plays: Vec<(String, Option<String>)>,
+    pub imports: Vec<std::path::PathBuf>,
     pub hotkeys: Vec<HotkeyAction>,
 }
 
@@ -157,6 +158,9 @@ pub(super) fn finish(m: &mut Model, env: &Env, fx: Fx, out: &mut Vec<Effect>) {
     }
     for (instance, account) in fx.plays {
         show::request_play(m, instance, account, out);
+    }
+    if !fx.imports.is_empty() {
+        show::request_import(m, fx.imports, out);
     }
     for action in fx.hotkeys {
         show::step(m, action, out);
@@ -310,6 +314,7 @@ fn apply(m: &mut Model, env: &Env, report: Report, fx: &mut Fx) {
         }
         Report::Reopen => fx.show_grid = true,
         Report::PlayRequest { instance, account } => fx.plays.push((instance, account)),
+        Report::ImportRequest { paths } => fx.imports.extend(paths),
         Report::LinkLost { key } => {
             if linked(m, &key) {
                 m.session.lost.insert(key.clone());
