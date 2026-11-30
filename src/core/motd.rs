@@ -92,13 +92,6 @@ fn legacy_into(text: &str, base: Style, out: &mut Vec<Span>) {
     push(out, &run, style);
 }
 
-/// The spans of `text` with section-sign codes: colours 0 to f, l bold, o italic, r reset; k, m and n only end up unstyled. Capped at 256 characters and 64 spans.
-pub fn legacy(text: &str) -> Vec<Span> {
-    let mut out = Vec::new();
-    legacy_into(text, Style::default(), &mut out);
-    out
-}
-
 fn color_of(name: &str) -> Option<(u8, u8, u8)> {
     if let Some(hex) = name.strip_prefix('#') {
         let n = u32::from_str_radix(hex, 16).ok().filter(|_| hex.len() == 6)?;
@@ -142,14 +135,19 @@ pub fn component(value: &Value) -> Vec<Span> {
     out
 }
 
-/// The text of `spans` without styles.
-pub fn plain(spans: &[Span]) -> String {
-    spans.iter().map(|s| s.text.as_str()).collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn legacy(text: &str) -> Vec<Span> {
+        let mut out = Vec::new();
+        legacy_into(text, Style::default(), &mut out);
+        out
+    }
+
+    fn plain(spans: &[Span]) -> String {
+        spans.iter().map(|s| s.text.as_str()).collect()
+    }
 
     fn span(text: &str, color: Option<(u8, u8, u8)>, bold: bool) -> Span {
         Span { text: text.into(), color, bold, italic: false }

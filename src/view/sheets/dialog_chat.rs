@@ -316,9 +316,11 @@ struct Row {
     lit: Option<usize>,
 }
 
+type Reach = (usize, std::ops::Range<usize>);
+
 /// The text each run shows, with the index of its run, and the utf-16 range of each run that does something in the
 /// text laid out from them, as the layout counts. Runs with nothing to show have neither.
-fn pieces(runs: &[Run]) -> (Vec<(usize, String)>, Vec<(usize, std::ops::Range<usize>)>) {
+fn pieces(runs: &[Run]) -> (Vec<(usize, String)>, Vec<Reach>) {
     let mut left = SHOWN_CHARS;
     let mut at = 0;
     let mut texts = Vec::new();
@@ -446,7 +448,7 @@ impl Component for Row {
                 if !e.data().is_primary() {
                     return;
                 }
-                let began = pressed.peek().clone();
+                let began = *pressed.peek();
                 pressed.set_if_modified(None);
                 if let Some((i, _)) = run_at(&find_up, &released, e.element_location())
                     && began == Some(i)

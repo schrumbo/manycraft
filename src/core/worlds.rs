@@ -1322,8 +1322,8 @@ pub(crate) mod tests {
         assert_eq!(std::fs::read(&path).unwrap(), list_of(&[three.clone(), vec![entry("Neu", "new.example", None, false)]].concat()));
         assert_eq!(std::fs::read(older.join("servers.dat.old-1")).unwrap(), list_of(&three[..2]));
         assert!(!newer.join("servers.dat.old-1").exists());
-        crate::core::sync::copy_servers(&path, &older, &[newer.clone()], true).unwrap();
-        crate::core::sync::copy_servers(&path, &newer, &[older.clone()], true).unwrap();
+        crate::core::sync::copy_servers(&path, &older, std::slice::from_ref(&newer), true).unwrap();
+        crate::core::sync::copy_servers(&path, &newer, std::slice::from_ref(&older), true).unwrap();
         assert_eq!(std::fs::read(older.join("servers.dat")).unwrap(), std::fs::read(&path).unwrap());
         assert_eq!(std::fs::read(newer.join("servers.dat")).unwrap(), std::fs::read(&path).unwrap());
         assert_eq!(servers(&newer.join("servers.dat")).len(), 4);

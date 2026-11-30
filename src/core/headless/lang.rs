@@ -40,19 +40,25 @@ pub(super) fn lookup(key: &str) -> Option<&'static str> {
     tables().into_iter().flatten().find_map(|t| t.get(key)).map(String::as_str)
 }
 
-#[cfg(not(test))]
 fn tables() -> [Option<&'static Table>; 2] {
+    #[cfg(test)]
+    if let Some(table) = TEST.with(std::cell::Cell::get) {
+        return [Some(table), None];
+    }
     let german = i18n::german().then(|| table(&DE, german)).flatten();
     [german, table(&EN, english)]
 }
 
-#[cfg(test)]
-fn tables() -> [Option<&'static Table>; 2] {
-    let _ = (&EN, &DE, RETRY);
-    [TEST.with(std::cell::Cell::get), None]
+#[cfg(not(test))]
+fn data_root() -> std::path::PathBuf {
+    crate::core::paths::data_dir()
 }
 
-#[cfg(not(test))]
+#[cfg(test)]
+fn data_root() -> std::path::PathBuf {
+    std::env::temp_dir().join("manycraft-no-game-data")
+}
+
 fn table(slot: &Mutex<Slot>, load: fn(&Path) -> Result<Table>) -> Option<&'static Table> {
     let mut slot = slot.lock().unwrap_or_else(PoisonError::into_inner);
     match &*slot {
@@ -60,7 +66,7 @@ fn table(slot: &Mutex<Slot>, load: fn(&Path) -> Result<Table>) -> Option<&'stati
         Slot::Failed(at) if at.elapsed() < RETRY => return None,
         _ => {}
     }
-    match load(&crate::core::paths::data_dir()) {
+    match load(&data_root()) {
         Ok(t) => {
             let t: &'static Table = Box::leak(Box::new(t));
             *slot = Slot::Ready(t);

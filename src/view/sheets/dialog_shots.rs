@@ -11,7 +11,7 @@ use crate::core::i18n::{tr, trf};
 use crate::view::icons::{Icon, icon};
 use crate::view::instance::shots_thumbs::{Held, Source, full, load_full};
 use crate::view::kit::button::Button;
-use crate::view::kit::text::{caption, para, spacer};
+use crate::view::kit::text::{caption, para};
 use crate::view::kit::{ring, use_theme};
 use crate::view::store::use_store;
 use crate::view::theme::{font, iconsize, space};

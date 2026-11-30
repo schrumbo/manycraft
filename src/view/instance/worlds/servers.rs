@@ -272,15 +272,12 @@ impl Component for ServerLine {
             if !ev.modifiers.is_empty() || button_focused() {
                 return;
             }
-            match &ev.key {
-                Key::Named(NamedKey::Enter) => {
-                    if let Go::Ready(run) = &key_go {
-                        key_page.pick_server(at);
-                        run.call(());
-                        ev.stop_propagation();
-                    }
-                }
-                _ => {}
+            if ev.key == Key::Named(NamedKey::Enter)
+                && let Go::Ready(run) = &key_go
+            {
+                key_page.pick_server(at);
+                run.call(());
+                ev.stop_propagation();
             }
         }).child(row)
     }

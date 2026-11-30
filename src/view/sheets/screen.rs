@@ -21,7 +21,6 @@ use super::dialog_shots::{Pictures, WIDE};
 use crate::view::drive::use_spot;
 use crate::view::icons::{Icon, icon};
 use crate::view::kit::button::Button;
-use crate::view::kit::field::Field;
 use crate::view::kit::sheet::{self, Card, Primary};
 use crate::view::kit::text::{caption, figure, line, para, spacer, strong};
 use crate::view::kit::tooltip::WithTip;
@@ -349,8 +348,7 @@ fn use_icon(icon_key: Option<IconKey>) -> Option<ImageHandle> {
             }
         });
     });
-    let shown = art.read().as_ref().filter(|(k, _)| Some(k) == icon_key.as_ref()).and_then(|(_, p)| p.clone());
-    shown
+    art.read().as_ref().filter(|(k, _)| Some(k) == icon_key.as_ref()).and_then(|(_, p)| p.clone())
 }
 
 /// A stack as its item icon with its count, its name and lore in a tooltip; its name stands in until the icon is drawn.
@@ -628,7 +626,7 @@ mod tests {
     fn the_big_picture_shrinks_with_the_window_and_stays_inside_its_column() {
         let (small, medium, large) = (picture_width(512., body_height(420.)), picture_width(544., body_height(700.)), picture_width(720., body_height(900.)));
         assert!(small < medium && medium <= 544. && large <= 720.);
-        assert!(small >= PICTURE_MIN && small < 512.);
+        assert!((PICTURE_MIN..512.).contains(&small));
         assert_eq!(picture_width(150., 700.), 150.);
         assert_eq!(picture_width(-5., 700.), 0.);
     }

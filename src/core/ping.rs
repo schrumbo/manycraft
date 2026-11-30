@@ -297,7 +297,7 @@ mod tests {
             r#"{{"version":{{"name":"1.21.4","protocol":769}},"players":{{"max":20,"online":3}},"description":{{"text":"Hi ","color":"gold","extra":["§cthere"]}},"favicon":"data:image/png;base64,{icon}"}}"#
         );
         let status = query(&full_server(json), None).unwrap();
-        assert_eq!(motd::plain(&status.motd), "Hi there");
+        assert_eq!(status.motd.iter().map(|s| s.text.as_str()).collect::<String>(), "Hi there");
         assert_eq!(status.motd[0].color, Some((0xff, 0xaa, 0x00)));
         assert_eq!((status.online, status.max), (Some(3), Some(20)));
         assert_eq!(status.version, "1.21.4");
