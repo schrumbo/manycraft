@@ -311,6 +311,9 @@ fn run(args: &[String]) -> Result<i32> {
         Some(who) => {
             let accounts = account::load()?;
             let found = auth::find_account(&accounts, who)?;
+            if found.proxy.is_some() {
+                anyhow::bail!("{} has a proxy; the developer launch connects directly, so start it from the app instead", found.name);
+            }
             match found.kind {
                 AccountKind::Offline => {
                     account::validate_offline_name(&found.name)?;
